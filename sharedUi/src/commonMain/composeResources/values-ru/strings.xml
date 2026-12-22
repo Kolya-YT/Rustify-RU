@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resources>
+    <string name="app_name">Rustify</string>
+    <string name="settings_language">Язык</string>
+    <string name="settings_lang_system">Системный</string>
+    <string name="settings_lang_en">Английский</string>
+    <string name="settings_lang_es">Испанский</string>
+    <string name="settings_lang_ja">Японский</string>
+    <string name="settings_lang_ru">Русский</string>
+</resources>
