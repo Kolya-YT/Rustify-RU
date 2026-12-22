@@ -212,7 +212,8 @@ private fun LanguageSection(shell: AppShell, host: ShellHost) {
             "system" to stringResource(Res.string.settings_lang_system),
             "en" to stringResource(Res.string.settings_lang_en),
             "es" to stringResource(Res.string.settings_lang_es),
-            "ja" to stringResource(Res.string.settings_lang_ja)
+            "ja" to stringResource(Res.string.settings_lang_ja),
+        "ru" to stringResource(Res.string.settings_lang_ru)
         )
         languages.forEach { (code, name) ->
             Row(
