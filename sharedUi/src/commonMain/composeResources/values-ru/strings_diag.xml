@@ -4,20 +4,4 @@
 <string name="settings_capture_logs">Записывать журналы</string>
 <string name="settings_capture_logs_desc">Записывать журнал приложения для диагностики проблем без ADB.</string>
 <string name="settings_view_logs">Просмотреть журналы</string>
-<string name="settings_rustify_link">Ссылка Rustify</string>
-<string name="settings_wrapper_host">Свой хост (например, user.github.io)</string>
-<string name="settings_wrapper_host_desc">Домен под вашим управлением, на котором размещён assetlinks.json. Оставьте поле пустым, чтобы использовать rustify:// без строгой проверки. Проверенный хост задаётся при сборке.</string>
-<string name="settings_share_as_rustify">Поделиться ссылкой Rustify</string>
-<string name="settings_share_as_rustify_desc">Преобразовывать общие ссылки Spotify, чтобы они открывались в Rustify.</string>
-<string name="log_viewer_title">Журналы</string>
-<string name="log_filter_tag">Фильтр по тегу</string>
-<string name="log_level_all">Все</string>
-<string name="log_level_help">Информация об уровне журнала</string>
-<string name="log_autoscroll">Автопрокрутка</string>
-<string name="log_dump_now">Снять дамп</string>
-<string name="log_share">Поделиться</string>
-<string name="log_export">Экспорт</string>
-<string name="log_clear">Очистить</string>
-<string name="log_exported">Журналы экспортированы</string>
-<string name="log_capture_error">Запись журнала недоступна: %1$s</string>
 </resources>
