@@ -169,7 +169,7 @@
 <string name="track_menu_go_radio">Перейти к радио</string>
 <string name="radio_play_all">Воспроизвести всё</string>
 <string name="radio_empty">Похожие композиции не найдены</string>
-<string name="radio_after_context">Похожие композиции после текущей</string>
+<string name="radio_after_context">Радио после %1$s</string>
 <string name="new_releases_title">Новые релизы</string>
 <string name="track_menu_share">Поделиться</string>
 <string name="track_menu_share_rustify">Поделиться ссылкой Rustify</string>
