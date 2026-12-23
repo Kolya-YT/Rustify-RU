@@ -47,6 +47,29 @@ object DjPhrases {
         }
     }
 
+    fun commandResponse(voiceLang: String, action: String): String {
+        return when (lang(voiceLang)) {
+            "ru" -> when (action) {
+                "stopped" -> "Автоматический диджей остановлен."
+                "started" -> "Запускаю автоматического диджея."
+                "mood" -> "Меняю настроение и подбираю следующую музыку."
+                else -> "Сначала запусти автоматического диджея."
+            }
+            "es" -> when (action) {
+                "stopped" -> "El DJ automático se ha detenido."
+                "started" -> "Iniciando el DJ automático."
+                "mood" -> "Cambiando el ambiente y buscando la siguiente música."
+                else -> "Primero inicia el DJ automático."
+            }
+            else -> when (action) {
+                "stopped" -> "The automatic DJ has stopped."
+                "started" -> "Starting the automatic DJ."
+                "mood" -> "Changing the mood and finding the next music."
+                else -> "Start the automatic DJ first."
+            }
+        }
+    }
+
     fun previewPhrase(voiceLang: String): String = when (lang(voiceLang)) {
         "ru" -> "Привет! Это проверка голоса диджея. Меня хорошо слышно?"
         "es" -> "Hola, esta es una prueba de mi voz. ¿Cómo sueno?"
