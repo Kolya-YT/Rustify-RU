@@ -104,7 +104,7 @@ object DesktopUpdate {
                 val item = assets.optJSONObject(index) ?: return@mapNotNull null
                 val name = item.optString("name").takeIf { it.isNotBlank() } ?: return@mapNotNull null
                 val url = item.optString("browser_download_url").takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                ReleaseAsset(name, url, item.optLong("size"), item.optString("digest").takeIf { it.startsWith("sha256:") }?.removePrefix("sha256:"))
+                ReleaseAsset(name, url, item.optLong("size"), normalizeDigest(item.optString("digest").takeIf { it.isNotBlank() }))
             },
         )
     }
@@ -200,6 +200,26 @@ object DesktopUpdate {
         if (a.isEmpty() || b.isEmpty()) return false
         for (i in 0 until 3) if (a[i] != b[i]) return a[i] > b[i]
         return false
+    }
+
+    /** Resolve exactly one GNU sha256sum entry for a safe asset basename. */
+    internal fun expectedSha256(manifest: String, fileName: String): String {
+        require(fileName.isNotBlank() && File(fileName).name == fileName) { "Invalid update asset name" }
+        val matches = manifest.lineSequence().mapNotNull { line ->
+            val match = Regex("^([a-fA-F0-9]{64})[ *](.+?)\\s*$").matchEntire(line) ?: return@mapNotNull null
+            val listedName = match.groupValues[2].trimStart().removePrefix("./")
+            if (listedName == fileName) match.groupValues[1].lowercase() else null
+        }.toList()
+        require(matches.size == 1) { "Checksum for $fileName is missing or duplicated" }
+        return matches.single()
+    }
+
+    /** Validate and normalize a GitHub asset digest field when present. */
+    internal fun normalizeDigest(value: String?): String? {
+        if (value.isNullOrBlank()) return null
+        val digest = value.removePrefix("sha256:").lowercase()
+        require(digest.matches(Regex("[a-f0-9]{64}"))) { "Unsupported release asset digest" }
+        return digest
     }
 
     /** The release notes as plain text: comments gone, heading marks and emphasis dropped. */
