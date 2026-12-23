@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import com.varuna.rustify.jam.JamSession
 import com.varuna.rustify.ui.resources.Res
 import com.varuna.rustify.ui.resources.jam_close
+import com.varuna.rustify.ui.resources.jam_code
 import com.varuna.rustify.ui.resources.jam_connected
 import com.varuna.rustify.ui.resources.jam_failed
 import com.varuna.rustify.ui.resources.jam_host
@@ -72,7 +73,7 @@ fun JamSection(jam: JamSession, onClose: () -> Unit = {}) {
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(stringResource(Res.string.jam_title), style = MaterialTheme.typography.titleLarge)
-            TextButton(onClick = onClose, enabled = !busy && !leaving) {
+            TextButton(onClick = onClose, enabled = ui.role == JamSession.Role.NONE && !busy && !leaving) {
                 Text(stringResource(Res.string.jam_close))
             }
         }
@@ -143,7 +144,7 @@ fun JamSection(jam: JamSession, onClose: () -> Unit = {}) {
             }
         }
         (error ?: ui.error)?.let {
-            Text(stringResource(Res.string.jam_failed, it), color = MaterialTheme.colorScheme.error)
+            Text(stringResource(Res.string.jam_error, it), color = MaterialTheme.colorScheme.error)
         }
     }
 }
