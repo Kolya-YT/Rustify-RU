@@ -8,7 +8,8 @@ import com.varuna.rustify.bridge.LocalFileLyrics
 import com.varuna.rustify.bridge.DownloadTask
 import com.varuna.rustify.bridge.FullTrack
 import com.varuna.rustify.bridge.LyricsChain
-import com.varuna.rustify.dj.DesktopDjVoice\nimport com.varuna.rustify.dj.DesktopDjListener
+import com.varuna.rustify.dj.DesktopDjVoice
+import com.varuna.rustify.dj.DesktopDjListener
 import com.varuna.rustify.dj.DesktopLocalDjProvider
 import com.varuna.rustify.dj.DjAutoController
 import com.varuna.rustify.dj.DjListener
@@ -95,6 +96,7 @@ class DesktopAppServices(
 
     // The system's own voice (SAPI, `say`, Speech Dispatcher or eSpeak NG).
     private val voice = DesktopDjVoice(platform, onVoice)
+    private val djListener = DesktopDjListener()
     override val djVoice: DjVoiceOutput get() = voice
 
     /** Rustify's own llama-server, for whoever runs no other: one for the process, stopped by [close]. */
@@ -126,7 +128,7 @@ class DesktopAppServices(
 
     // Windows speech input uses the built-in SAPI recognizer.
     @Composable
-    override fun rememberDjListener(): DjListener = NoMicrophone
+    override fun rememberDjListener(): DjListener = djListener
 
     @Composable
     override fun LocalDjSettings() = DesktopLocalDjPanel(platform, localModels)
@@ -141,7 +143,8 @@ class DesktopAppServices(
     /** The window is closing: the model server and the voice stop with it. */
     fun close() {
         localModels.stop()
-        voice.stop()\n        djListener.stop()
+        voice.stop()
+        djListener.stop()
     }
 
     override val logs: com.varuna.rustify.util.LogBook get() = com.varuna.rustify.util.DesktopLogBook
