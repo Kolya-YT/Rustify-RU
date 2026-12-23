@@ -965,10 +965,6 @@ fun RustifyApp(
                         onOpenSettings = { navigationStack.add(Screen.Settings) }
                     )
                 }
-                is Screen.Jam -> com.varuna.rustify.ui.screens.JamSection(
-                    jam = jamSession,
-                    onClose = { host.back() },
-                )
                 is Screen.Settings -> com.varuna.rustify.ui.screens.SettingsScreen(shell, host)
                 is Screen.MatchEditor -> {
                     com.varuna.rustify.ui.screens.MatchEditorScreen(
