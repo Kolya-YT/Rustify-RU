@@ -60,6 +60,8 @@ import com.varuna.rustify.dj.DjAutoController
 import com.varuna.rustify.dj.DjEngine
 import com.varuna.rustify.dj.DjMode
 import com.varuna.rustify.dj.DjSettings
+import com.varuna.rustify.dj.DjVoiceCommand
+import com.varuna.rustify.dj.DjVoiceCommands
 import com.varuna.rustify.player.LocalPlayer
 import com.varuna.rustify.ui.LocalAppPlatform
 import com.varuna.rustify.ui.LocalAppServices
