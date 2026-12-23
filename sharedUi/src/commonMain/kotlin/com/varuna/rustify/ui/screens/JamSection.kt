@@ -25,6 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.varuna.rustify.jam.JamSession
 import com.varuna.rustify.ui.resources.Res
+import com.varuna.rustify.ui.resources.jam_close
 import com.varuna.rustify.ui.resources.jam_connected
 import com.varuna.rustify.ui.resources.jam_failed
 import com.varuna.rustify.ui.resources.jam_host
@@ -47,7 +48,7 @@ import org.jetbrains.compose.resources.stringResource
  * computers in the same room, since the broker and the encryption are the core's on both.
  */
 @Composable
-fun JamSection(jam: JamSession) {
+fun JamSection(jam: JamSession, onClose: () -> Unit = {}) {
     val ui by jam.ui.collectAsState()
     var code by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -65,7 +66,16 @@ fun JamSection(jam: JamSession) {
     }
 
     Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(stringResource(Res.string.jam_title), style = MaterialTheme.typography.titleLarge)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(stringResource(Res.string.jam_title), style = MaterialTheme.typography.titleLarge)
+            TextButton(onClick = onClose, enabled = !busy && !leaving) {
+                Text(stringResource(Res.string.jam_close))
+            }
+        }
         when (ui.role) {
             JamSession.Role.NONE -> {
                 Text(
