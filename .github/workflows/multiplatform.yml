@@ -10,6 +10,9 @@ on:
   workflow_dispatch:
 
 # A newer push makes the older run's answer worthless.
+# Do not cancel platform runners on main. In particular, iOS and macOS matrix
+# builds are expensive and a cancelled matrix must never look like a Rust failure.
+# Feature branches still discard superseded runs.
 concurrency:
   group: multiplatform-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
@@ -110,6 +113,11 @@ jobs:
         # T2.7), macos-15-intel for the Intel Macs beside macos-latest's Apple Silicon.
         os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest, macos-latest, macos-15-intel]
     runs-on: ${{ matrix.os }}
+    # Keep macOS native linking jobs from competing for the same hosted runner pool.
+    # Linux/Windows remain parallel.
+    concurrency:
+      group: multiplatform-desktop-${{ matrix.os }}-${{ github.ref }}
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
@@ -207,6 +215,9 @@ jobs:
     runs-on: macos-latest
     # A link prints nothing while it runs, so a hang looks like progress; without this it lasts 6 hours.
     timeout-minutes: 75
+    concurrency:
+      group: multiplatform-ios-simulator-${{ github.ref }}
+      cancel-in-progress: false
     env:
       # The device's library is the .ipa's (below, and release.yml).
       IOS_TARGETS: iosSimulatorArm64
@@ -269,6 +280,9 @@ jobs:
     if: needs.ios-needed.outputs.run == 'true'
     runs-on: macos-latest
     timeout-minutes: 75
+    concurrency:
+      group: multiplatform-ios-ipa-${{ github.ref }}
+      cancel-in-progress: false
     env:
       IOS_TARGETS: iosArm64
     steps:
