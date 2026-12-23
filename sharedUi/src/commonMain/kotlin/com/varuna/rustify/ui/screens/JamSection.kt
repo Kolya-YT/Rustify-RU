@@ -30,6 +30,8 @@ import com.varuna.rustify.ui.resources.jam_code
 import com.varuna.rustify.ui.resources.jam_connected
 import com.varuna.rustify.ui.resources.jam_failed
 import com.varuna.rustify.ui.resources.jam_host
+import com.varuna.rustify.ui.resources.jam_host_participant
+import com.varuna.rustify.ui.resources.jam_error
 import com.varuna.rustify.ui.resources.jam_leaving
 import com.varuna.rustify.ui.resources.jam_desc
 import com.varuna.rustify.ui.resources.jam_hosting
