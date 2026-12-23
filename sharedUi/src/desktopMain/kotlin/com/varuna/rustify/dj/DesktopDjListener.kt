@@ -64,6 +64,8 @@ class DesktopDjListener : DjListener {
 
         Thread({
             var child: Process? = null
+            var recognizedText: String? = null
+            var failure: String? = null
             try {
                 child = ProcessBuilder(
                     shell, "-NoLogo", "-NoProfile", "-NonInteractive",
@@ -71,32 +73,30 @@ class DesktopDjListener : DjListener {
                 ).redirectErrorStream(true).start()
                 process = child
 
-                // Wait before draining the small diagnostic/result output so the timeout is effective.
                 val finished = child.waitFor(18, TimeUnit.SECONDS)
                 if (!finished) child.destroyForcibly()
                 val output = BufferedReader(InputStreamReader(child.inputStream, Charsets.UTF_8))
                     .use { it.readText().trim() }
 
-                if (active.get()) {
-                    if (finished && child.exitValue() == 0 && output.isNotBlank()) {
-                        onResult(output)
-                    } else {
-                        System.err.println(
-                            "Rustify DJ speech recognition: " +
-                                output.ifBlank { "recognition timed out or returned no speech" }
-                        )
+                if (finished && child.exitValue() == 0 && output.isNotBlank()) {
+                    recognizedText = output
+                } else {
+                    failure = output.ifBlank { "recognition timed out or returned no speech" }
+                }
+            } catch (e: Throwable) {
+                failure = e.message ?: "speech recognition failed"
+            } finally {
+                child?.destroy()
+                // Release the one-shot session BEFORE invoking callbacks. The callback may
+                // immediately re-arm recognition; cleanup must not deactivate that new session.
+                val shouldNotify = active.compareAndSet(true, false)
+                if (process === child) process = null
+                if (shouldNotify) {
+                    recognizedText?.let(onResult) ?: run {
+                        System.err.println("Rustify DJ speech recognition: $failure")
                         onError()
                     }
                 }
-            } catch (e: Throwable) {
-                if (active.get()) {
-                    System.err.println("Rustify DJ speech recognition failed: \${e.message}")
-                    onError()
-                }
-            } finally {
-                child?.destroy()
-                active.set(false)
-                process = null
             }
         }, "rustify-dj-speech").apply {
             isDaemon = true
