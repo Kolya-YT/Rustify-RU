@@ -51,18 +51,30 @@ object DjPhrases {
         return when (lang(voiceLang)) {
             "ru" -> when (action) {
                 "stopped" -> "Автоматический диджей остановлен."
+                "play" -> "Продолжаю воспроизведение."
+                "pause" -> "Поставил воспроизведение на паузу."
+                "next" -> "Переключаю следующий трек."
+                "previous" -> "Возвращаю предыдущий трек."
                 "started" -> "Запускаю автоматического диджея."
                 "mood" -> "Меняю настроение и подбираю следующую музыку."
                 else -> "Сначала запусти автоматического диджея."
             }
             "es" -> when (action) {
                 "stopped" -> "El DJ automático se ha detenido."
+                "play" -> "Reanudando la reproducción."
+                "pause" -> "Pausando la reproducción."
+                "next" -> "Pasando a la siguiente canción."
+                "previous" -> "Volviendo a la canción anterior."
                 "started" -> "Iniciando el DJ automático."
                 "mood" -> "Cambiando el ambiente y buscando la siguiente música."
                 else -> "Primero inicia el DJ automático."
             }
             else -> when (action) {
                 "stopped" -> "The automatic DJ has stopped."
+                "play" -> "Resuming playback."
+                "pause" -> "Pausing playback."
+                "next" -> "Skipping to the next track."
+                "previous" -> "Going back to the previous track."
                 "started" -> "Starting the automatic DJ."
                 "mood" -> "Changing the mood and finding the next music."
                 else -> "Start the automatic DJ first."
