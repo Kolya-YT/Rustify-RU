@@ -211,6 +211,14 @@ object AppUpdate {
         return matches.single()
     }
 
+    private fun isTrustedDownloadUrl(value: String): Boolean = runCatching {
+        val uri = java.net.URI(value)
+        uri.scheme == "https" && uri.host?.lowercase() in setOf(
+            "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"
+        )
+    }.getOrDefault(false)
+
+    private const val MAX_MANIFEST_BYTES = 2L * 1024L * 1024L
     private fun getText(url: String): String {
         val request = Request.Builder().url(url).header("User-Agent", "Rustify-Updater").build()
         client.newCall(request).execute().use { response ->
@@ -236,9 +244,11 @@ object AppUpdate {
     suspend fun download(context: Context, info: UpdateInfo, onProgress: (Float) -> Unit): File =
         withContext(Dispatchers.IO) {
             val url = info.apkUrl ?: error("No APK asset for this device")
+            require(isTrustedDownloadUrl(url)) { "Untrusted APK download URL" }
             val name = info.apkName ?: error("APK asset has no file name")
             require(name.endsWith(".apk", ignoreCase = true) && File(name).name == name) { "Invalid APK asset name" }
             val manifestUrl = info.checksumUrl ?: error("This release has no SHA256SUMS manifest")
+            require(isTrustedDownloadUrl(manifestUrl)) { "Untrusted checksum manifest URL" }
             val dir = File(context.cacheDir, "updates").apply { mkdirs() }
             require(dir.isDirectory) { "Cannot create update cache" }
             dir.listFiles()?.forEach { runCatching { it.delete() } }
