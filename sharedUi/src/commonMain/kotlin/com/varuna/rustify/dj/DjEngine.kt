@@ -78,7 +78,7 @@ class DjEngine(
             runCatching { catalog.search(query).tracks }.getOrDefault(emptyList())
                 .forEach { track ->
                     val full = track.toFullTrack()
-                    full.id?.let { found.putIfAbsent(it, full) }
+                    full.id?.let { if (!found.containsKey(it)) found[it] = full }
                 }
         }
         // When the user asks for an automatic mix without seeds, continue from their YTM favourites.
