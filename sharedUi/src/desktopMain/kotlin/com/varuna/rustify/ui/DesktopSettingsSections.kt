@@ -336,6 +336,14 @@ internal fun DesktopUpdateDialog(info: DesktopUpdate.UpdateInfo, onDismiss: () -
                 downloadedFile?.let {
                     Spacer(Modifier.height(4.dp))
                     Text(it.absolutePath, color = Color.Gray, fontSize = 11.sp)
+                }                downloadedFile?.let { file ->
+                    Spacer(Modifier.height(8.dp))
+                    TextButton(onClick = {
+                        runCatching { DesktopUpdate.openDownloadFolder(file) }
+                            .onFailure { resultMessage = "Could not open download folder: ${it.message ?: "unknown error"}" }
+                    }) {
+                        Text("Open download folder", color = Green)
+                    }
                 }
             }
         },
