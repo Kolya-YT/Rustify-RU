@@ -3,6 +3,8 @@ package com.varuna.rustify.update
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
+import java.io.File
+import java.nio.file.Files
 
 class AppUpdateChecksumTest {
     private val digest = "a".repeat(64)
@@ -28,6 +30,29 @@ class AppUpdateChecksumTest {
         }
     }
 
+    @Test
+    fun verifiedApkReplacementKeepsNewFileAndRemovesBackup() {
+        val directory = Files.createTempDirectory("rustify-apk-test").toFile()
+        try {
+            val old = File(directory, "release.apk").apply { writeText("old verified apk") }
+            val staged = File(directory, "staged.part").apply { writeText("new verified apk") }
+            AppUpdate.commitVerifiedApk(staged, old)
+            assertEquals("new verified apk", old.readText())
+            assertEquals(false, staged.exists())
+            assertEquals(emptyList<File>(), directory.listFiles()?.filter { it.name.endsWith(".bak") })
+        } finally { directory.deleteRecursively() }
+    }
+
+    @Test
+    fun failedApkReplacementPreservesPreviousVerifiedFile() {
+        val directory = Files.createTempDirectory("rustify-apk-test").toFile()
+        try {
+            val old = File(directory, "release.apk").apply { writeText("old verified apk") }
+            val missing = File(directory, "missing.part")
+            assertThrows(IllegalStateException::class.java) { AppUpdate.commitVerifiedApk(missing, old) }
+            assertEquals("old verified apk", old.readText())
+        } finally { directory.deleteRecursively() }
+    }
     @Test
     fun rejectsUnsafeAssetNames() {
         assertThrows(IllegalArgumentException::class.java) {
