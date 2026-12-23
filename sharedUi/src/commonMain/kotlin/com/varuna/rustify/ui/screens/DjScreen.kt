@@ -118,7 +118,7 @@ fun DjScreen(
         }.getOrDefault(emptyList())
     }
 
-    fun startDj() {
+    fun startDj(requestText: String = request) {
         if (isLoading) return
         isLoading = true
         intro = null
@@ -127,7 +127,7 @@ fun DjScreen(
         scope.launch {
             runCatching {
                 val engine = DjEngine(platform, spotifyRepo) { services.localDjProvider() }
-                engine.run(request = request, nowPlaying = nowPlaying, queue = queue)
+                engine.run(request = requestText, nowPlaying = nowPlaying, queue = queue)
             }.onSuccess { res ->
                 intro = res.intro
                 resultTracks = res.tracks
@@ -160,11 +160,33 @@ fun DjScreen(
     fun listen() {
         speech.listen(
             languageTag = voiceLang,
-            onResult = { text ->
-                request = text
-                val lower = text.lowercase()
-                val wantsNext = listOf("siguiente", "cambia", "next", "change", "otro").any { lower.contains(it) }
-                if (DjAutoController.isActive && wantsNext) DjAutoController.next() else startDj()
+            onResult = { phrase ->
+                when (val command = DjVoiceCommands.parse(phrase)) {
+                    DjVoiceCommand.Play -> {
+                        player.play()
+                        services.djVoice.speak("Продолжаю воспроизведение.")
+                    }
+                    DjVoiceCommand.Pause -> {
+                        player.pause()
+                        services.djVoice.speak("Поставил на паузу.")
+                    }
+                    DjVoiceCommand.Next -> {
+                        if (DjAutoController.isActive) DjAutoController.next() else player.skipToNext()
+                        services.djVoice.speak("Переключаю следующий трек.")
+                    }
+                    DjVoiceCommand.Previous -> {
+                        player.skipToPrevious()
+                        services.djVoice.speak("Возвращаю предыдущий трек.")
+                    }
+                    DjVoiceCommand.StopDj -> {
+                        DjAutoController.stop()
+                        services.djVoice.speak("Автоматический диджей остановлен.")
+                    }
+                    is DjVoiceCommand.Recommendation -> {
+                        request = command.request
+                        startDj(command.request)
+                    }
+                }
             },
             onError = {
                 platform.toast(micUnavailableMsg)
@@ -263,14 +285,14 @@ fun DjScreen(
                         )
                         moods.forEach { (query, label) ->
                             androidx.compose.material3.AssistChip(
-                                onClick = { request = query; startDj() },
+                                onClick = { request = query; startDj(query) },
                                 label = { Text(stringResource(label), color = Color.White) },
                                 enabled = !isLoading
                             )
                         }
                         topArtists.forEach { name ->
                             androidx.compose.material3.AssistChip(
-                                onClick = { request = "more like $name"; startDj() },
+                                onClick = { val query = "more like $name"; request = query; startDj(query) },
                                 label = { Text(stringResource(Res.string.dj_chip_more_like, name), color = Color.White, maxLines = 1) },
                                 enabled = !isLoading
                             )
