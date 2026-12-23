@@ -356,4 +356,7 @@
     <string name="jam_leaving">Выходим из комнаты…</string>
     <string name="jam_host_participant">%1$s · ведущий</string>
     <string name="jam_error">Ошибка комнаты: %1$s</string>
+    <string name="dj_voice_help_title">Голосовое управление</string>
+    <string name="dj_voice_help_body">Нажми микрофон в поле запроса и произнеси одну команду. Для следующей команды нажми микрофон ещё раз.</string>
+    <string name="dj_voice_help_examples">«Включи музыку» · «Пауза» · «Следующий трек» · «Предыдущий трек» · «Запусти диджея» · «Выключи диджея» · «Смени настроение» · «Подбери спокойную музыку»</string>
 </resources>
