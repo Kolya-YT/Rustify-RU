@@ -2,6 +2,7 @@ package com.varuna.rustify.dj
 
 import com.varuna.rustify.bridge.FullTrack
 import com.varuna.rustify.bridge.SpotifyRepository
+import com.varuna.rustify.bridge.YtMusicRepository
 import com.varuna.rustify.ui.AppPlatform
 
 /**
@@ -21,7 +22,9 @@ import com.varuna.rustify.ui.AppPlatform
 class DjEngine(
     private val platform: AppPlatform,
     private val repo: SpotifyRepository,
-    private val localProvider: () -> DjProvider
+    private val localProvider: () -> DjProvider,
+    private val ytmRepo: YtMusicRepository? = null,
+    private val musicCatalog: String = "spotify"
 ) {
     data class Result(val intro: String, val tracks: List<FullTrack>)
 
@@ -41,6 +44,8 @@ class DjEngine(
         // If the provider already returned resolved tracks, keep them; otherwise resolve the seeds.
         val resolved = if (plan.tracks.isNotEmpty()) {
             plan.tracks
+        } else if (musicCatalog == "ytm" && ytmRepo != null) {
+            resolveYtmSeeds(plan.seeds, targetCount)
         } else {
             resolveSeeds(plan.seeds, nowPlaying, targetCount)
         }
@@ -51,6 +56,39 @@ class DjEngine(
         ).take(targetCount)
 
         return Result(intro = plan.intro, tracks = ordered)
+    }
+
+    /**
+     * YouTube Music catalogue path. It intentionally does not call Spotify radio or Spotify search:
+     * all seeds are resolved against the selected catalogue, then converted to the shared player model.
+     */
+    private suspend fun resolveYtmSeeds(seeds: List<DjSeed>, targetCount: Int): List<FullTrack> {
+        val catalog = ytmRepo ?: return emptyList()
+        val queries = seeds.map { seed ->
+            when (seed.type) {
+                DjSeed.Type.ARTIST -> seed.value
+                DjSeed.Type.MOOD -> seed.value
+                DjSeed.Type.TRACK -> seed.value
+                DjSeed.Type.QUERY -> seed.value
+            }
+        }.distinct().filter { it.isNotBlank() }
+        val found = LinkedHashMap<String, FullTrack>()
+        for (query in queries) {
+            if (found.size >= targetCount * 2) break
+            runCatching { catalog.search(query).tracks }.getOrDefault(emptyList())
+                .forEach { track ->
+                    val full = track.toFullTrack()
+                    full.id?.let { found.putIfAbsent(it, full) }
+                }
+        }
+        // When the user asks for an automatic mix without seeds, continue from their YTM favourites.
+        if (found.isEmpty() && seeds.isEmpty()) {
+            catalog.allFavorites.asReversed().forEach { track ->
+                val full = track.toFullTrack()
+                full.id?.let { found.putIfAbsent(it, full) }
+            }
+        }
+        return found.values.toList()
     }
 
     private fun providerFor(): DjProvider = when (DjSettings.mode(platform)) {
