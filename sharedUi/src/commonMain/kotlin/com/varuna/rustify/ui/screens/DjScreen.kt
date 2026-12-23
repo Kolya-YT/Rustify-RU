@@ -167,6 +167,7 @@ fun DjScreen(
         }
     }
 
+    val voiceControlEnabled = remember(platform) { DjSettings.voiceControlEnabled(platform) }
     var voiceListening by remember { mutableStateOf(false) }
 
     fun listenContinuously() {
@@ -197,13 +198,27 @@ fun DjScreen(
     }
 
     fun toggleVoiceListening() {
-        if (voiceListening) { voiceListening = false; speech.stop() }
-        else if (!speech.isAvailable()) platform.toast(micUnavailableMsg)
-        else { voiceListening = true; listenContinuously() }
+        if (!voiceControlEnabled) {
+            platform.toast("Голосовое управление отключено в настройках")
+        } else if (voiceListening) {
+            voiceListening = false
+            speech.stop()
+        } else if (!speech.isAvailable()) {
+            platform.toast(micUnavailableMsg)
+        } else {
+            voiceListening = true
+            listenContinuously()
+        }
     }
 
-    LaunchedEffect(Unit) {
-        if (speech.isAvailable()) { voiceListening = true; listenContinuously() }
+    LaunchedEffect(voiceControlEnabled) {
+        if (voiceControlEnabled && speech.isAvailable()) {
+            voiceListening = true
+            listenContinuously()
+        } else {
+            voiceListening = false
+            speech.stop()
+        }
     }
     DisposableEffect(Unit) { onDispose { voiceListening = false; speech.stop() } }
 
@@ -302,7 +317,7 @@ fun DjScreen(
                                 Spacer(Modifier.width(8.dp))
                                 Text(if (voiceListening) "Голосовой помощник активен" else "Голосовой помощник выключен", color = if (voiceListening) green else Color.LightGray, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                                 Spacer(Modifier.weight(1f))
-                                TextButton(onClick = { toggleVoiceListening() }) { Text(if (voiceListening) "Выключить" else "Включить", color = green, fontSize = 12.sp) }
+                                TextButton(onClick = { toggleVoiceListening() }, enabled = voiceControlEnabled) { Text(if (voiceListening) "Выключить" else "Включить", color = green, fontSize = 12.sp) }
                             }
                             Spacer(Modifier.height(4.dp))
                             Text("Команды: «включи музыку», «пауза», «следующий трек», «предыдущий трек», «запусти диджея», «выключи диджея», «смени настроение».", color = Color.LightGray, fontSize = 12.sp)
