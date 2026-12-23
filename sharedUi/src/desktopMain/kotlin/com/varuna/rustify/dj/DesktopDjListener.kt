@@ -16,11 +16,11 @@ class DesktopDjListener : DjListener {
     @Volatile private var process: Process? = null
     private val active = AtomicBoolean(false)
 
-    override fun isAvailable(): Boolean = isWindows() && powershellExecutable() != null
+    override fun isAvailable(): Boolean = isWindows() && powershellCandidate() != null
 
     override fun listen(languageTag: String, onResult: (String) -> Unit, onError: () -> Unit) {
         stop()
-        val shell = powershellExecutable()
+        val shell = powershellCandidate()
         if (!isWindows() || shell == null || !active.compareAndSet(false, true)) {
             onError()
             return
@@ -98,24 +98,21 @@ class DesktopDjListener : DjListener {
     private fun isWindows(): Boolean =
         System.getProperty("os.name").lowercase(Locale.ROOT).contains("windows")
 
-    private fun powershellExecutable(): String? {
+    private fun powershellCandidate(): String? {
         val root = System.getenv("SystemRoot") ?: System.getenv("WINDIR")
-        val candidates = buildList {
-            add("powershell.exe")
-            if (!root.isNullOrBlank()) {
-                add(File(root, "System32\\WindowsPowerShell\\v1.0\\powershell.exe").absolutePath)
-                add(File(root, "Sysnative\\WindowsPowerShell\\v1.0\\powershell.exe").absolutePath)
-            }
+        if (!root.isNullOrBlank()) {
+            val systemPowerShell = File(root, "System32\\WindowsPowerShell\\v1.0\\powershell.exe")
+            if (systemPowerShell.isFile) return systemPowerShell.absolutePath
+            val sysnativePowerShell = File(root, "Sysnative\\WindowsPowerShell\\v1.0\\powershell.exe")
+            if (sysnativePowerShell.isFile) return sysnativePowerShell.absolutePath
         }
-        return candidates.firstNotNullOfOrNull { candidate ->
-            if (candidate.contains(File.separator) && !File(candidate).isFile) null
-            else runCatching {
-                val p = ProcessBuilder(candidate, "-NoProfile", "-NonInteractive", "-Command", "exit 0")
-                    .redirectErrorStream(true).start()
-                if (p.waitFor(3, TimeUnit.SECONDS) && p.exitValue() == 0) candidate
-                else { p.destroyForcibly(); null }
-            }.getOrNull()
-        }
+        // Do not spawn a shell from isAvailable(): it is called on the UI thread when the mic is tapped.
+        val path = System.getenv("PATH").orEmpty().split(File.pathSeparator)
+        return path.asSequence()
+            .map { File(it, "powershell.exe") }
+            .firstOrNull { it.isFile }
+            ?.absolutePath
+            ?: "powershell.exe" // ProcessBuilder reports a missing executable asynchronously.
     }
 
     private fun encodePowerShell(script: String): String =
