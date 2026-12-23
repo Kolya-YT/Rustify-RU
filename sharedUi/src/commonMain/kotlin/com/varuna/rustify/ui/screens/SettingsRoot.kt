@@ -67,6 +67,7 @@ import com.varuna.rustify.ui.resources.settings_back
 import com.varuna.rustify.ui.resources.settings_lang_en
 import com.varuna.rustify.ui.resources.settings_lang_es
 import com.varuna.rustify.ui.resources.settings_lang_ja
+import com.varuna.rustify.ui.resources.settings_lang_ru
 import com.varuna.rustify.ui.resources.settings_lang_system
 import com.varuna.rustify.ui.resources.settings_language
 import com.varuna.rustify.ui.resources.settings_logout
@@ -213,7 +214,7 @@ private fun LanguageSection(shell: AppShell, host: ShellHost) {
             "en" to stringResource(Res.string.settings_lang_en),
             "es" to stringResource(Res.string.settings_lang_es),
             "ja" to stringResource(Res.string.settings_lang_ja),
-        "ru" to stringResource(Res.string.settings_lang_ru)
+            "ru" to stringResource(Res.string.settings_lang_ru),
         )
         languages.forEach { (code, name) ->
             Row(
