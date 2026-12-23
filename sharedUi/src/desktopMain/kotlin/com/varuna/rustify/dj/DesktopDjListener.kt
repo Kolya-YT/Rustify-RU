@@ -33,7 +33,7 @@ class DesktopDjListener : DjListener {
             Add-Type -AssemblyName System.Speech
             ${'$'}recognizer = ${'$'}null
             try {
-              ${'$'}culture = [System.Globalization.CultureInfo]::GetCultureInfo('${'$'}locale')
+              ${'$'}culture = [System.Globalization.CultureInfo]::GetCultureInfo('${locale}')
               ${'$'}recognizer = [System.Speech.Recognition.SpeechRecognitionEngine]::new(${ '$' }culture)
               ${'$'}recognizer.LoadGrammar([System.Speech.Recognition.DictationGrammar]::new())
               ${'$'}recognizer.SetInputToDefaultAudioDevice()
