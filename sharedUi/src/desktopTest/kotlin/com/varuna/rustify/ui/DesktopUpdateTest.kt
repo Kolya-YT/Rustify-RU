@@ -49,6 +49,11 @@ class DesktopUpdateTest {
     fun newerIsByNumberNotByText() {
         assertTrue(DesktopUpdate.isNewer("v2.12.10-beta", "2.12.9"))
         assertFalse(DesktopUpdate.isNewer("v5.0.0b", "5.0.0"))
+        // Build suffixes are part of Rustify's installed version, not disposable tag decoration.
+        assertTrue(DesktopUpdate.isNewer("v5.8.3b-build.17", "5.8.3b"))
+        assertTrue(DesktopUpdate.isNewer("v5.8.3b-build.17", "v5.8.3b-build.16"))
+        assertFalse(DesktopUpdate.isNewer("v5.8.3b-build.16", "v5.8.3b-build.17"))
+        assertFalse(DesktopUpdate.isNewer("v5.8.3b-build.17", "v5.8.3b-build.17"))
         assertFalse(DesktopUpdate.isNewer("v4.9.9", "5.0.0"))
         assertFalse(DesktopUpdate.isNewer("v5.0.1", ""))
     }
