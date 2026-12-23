@@ -26,6 +26,9 @@ import androidx.compose.ui.unit.dp
 import com.varuna.rustify.jam.JamSession
 import com.varuna.rustify.ui.resources.Res
 import com.varuna.rustify.ui.resources.jam_connected
+import com.varuna.rustify.ui.resources.jam_failed
+import com.varuna.rustify.ui.resources.jam_host
+import com.varuna.rustify.ui.resources.jam_leaving
 import com.varuna.rustify.ui.resources.jam_desc
 import com.varuna.rustify.ui.resources.jam_hosting
 import com.varuna.rustify.ui.resources.jam_join
@@ -98,7 +101,10 @@ fun JamSection(jam: JamSession) {
                 )
                 ui.participants.forEach { p ->
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(p.name + if (p.host) " (host)" else "", modifier = Modifier.weight(1f))
+                        Text(
+                            if (p.host) stringResource(Res.string.jam_host, p.name) else p.name,
+                            modifier = Modifier.weight(1f),
+                        )
                         if (ui.role == JamSession.Role.HOST && !p.host) {
                             TextButton(onClick = { jam.kick(p.id) }) {
                                 Text(stringResource(Res.string.jam_remove))
@@ -122,10 +128,12 @@ fun JamSection(jam: JamSession) {
                         }
                     },
                 ) {
-                    Text(stringResource(Res.string.jam_leave))
+                    Text(stringResource(if (leaving) Res.string.jam_leaving else Res.string.jam_leave))
                 }
             }
         }
-        (error ?: ui.error)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        (error ?: ui.error)?.let {
+            Text(stringResource(Res.string.jam_failed, it), color = MaterialTheme.colorScheme.error)
+        }
     }
 }
