@@ -259,12 +259,23 @@ targets.forEach { target ->
         // minutes in all on a 32-thread machine that sat idle.
         environment("CARGO_TARGET_DIR", file("../core_engine/target/ndk-$target").absolutePath)
 
-        // Find libclang statically to avoid I/O during Gradle's configuration phase (supports Configuration Cache)
+        // Prefer the NDK's libclang when it is actually present. Some hosted NDK images
+        // (including the NDK 29 runner image) ship clang but not the libclang shared library
+        // required by bindgen. In that case use the host libclang installed by CI instead.
         val hostTag = if (isWindows) "windows-x86_64" else if (System.getProperty("os.name").lowercase().contains("mac")) "darwin-x86_64" else "linux-x86_64"
-        val clangDir = if (isWindows) {
+        val ndkClangDir = if (isWindows) {
             file("${effectiveNdkDir.absolutePath}/toolchains/llvm/prebuilt/$hostTag/bin")
         } else {
             file("${effectiveNdkDir.absolutePath}/toolchains/llvm/prebuilt/$hostTag/lib64")
+        }
+        val libclangFile = if (isWindows) "libclang.dll" else "libclang.so"
+        val configuredClangDir = System.getenv("LIBCLANG_PATH")
+            ?.takeIf { file(it).resolve(libclangFile).isFile }
+            ?.let { file(it) }
+        val clangDir = if (ndkClangDir.resolve(libclangFile).isFile) {
+            ndkClangDir
+        } else {
+            configuredClangDir ?: ndkClangDir
         }
 
         environment("LIBCLANG_PATH", clangDir.absolutePath)
