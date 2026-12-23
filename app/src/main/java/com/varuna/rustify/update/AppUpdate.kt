@@ -224,8 +224,28 @@ object AppUpdate {
         client.newCall(request).execute().use { response ->
             require(isTrustedDownloadUrl(response.request.url.toString())) { "Untrusted redirected checksum URL" }
             if (!response.isSuccessful) error("Checksum manifest HTTP ${response.code}")
-            return response.body.string()
+            val bytes = response.body.byteStream().use { input ->
+                input.readNBytes((MAX_MANIFEST_BYTES + 1).toInt())
+            }
+            require(bytes.size <= MAX_MANIFEST_BYTES) { "Checksum manifest is too large" }
+            return bytes.toString(Charsets.UTF_8)
         }
+    }
+
+    internal fun commitVerifiedApk(temporary: File, verified: File) {
+        require(temporary.parentFile == verified.parentFile) { "APK files must share a directory" }
+        val directory = verified.parentFile ?: error("APK target has no parent directory")
+        val backup = if (verified.exists()) File.createTempFile("rustify-apk-previous-", ".bak", directory) else null
+        if (backup != null && (!backup.delete() || !verified.renameTo(backup))) {
+            error("Cannot preserve previous verified APK")
+        }
+        if (!temporary.renameTo(verified)) {
+            if (backup != null && !backup.renameTo(verified)) {
+                error("Could not finalize APK and could not restore previous verified APK: " + backup.absolutePath)
+            }
+            error("Could not finalize verified APK")
+        }
+        backup?.delete()
     }
 
     private fun sha256(file: File): String {
@@ -252,8 +272,8 @@ object AppUpdate {
             require(isTrustedDownloadUrl(manifestUrl)) { "Untrusted checksum manifest URL" }
             val dir = File(context.cacheDir, "updates").apply { mkdirs() }
             require(dir.isDirectory) { "Cannot create update cache" }
-            dir.listFiles()?.forEach { runCatching { it.delete() } }
-            val temporary = File(dir, "$name.part")
+            // Keep any previously verified APK until its replacement passes checksum verification.
+            val temporary = File.createTempFile("rustify-apk-", ".part", dir)
             val verified = File(dir, name)
             try {
                 val expected = expectedSha256(getText(manifestUrl), name)
@@ -280,11 +300,11 @@ object AppUpdate {
                     }
                 }
                 require(sha256(temporary) == expected) { "APK SHA-256 verification failed" }
-                if (!temporary.renameTo(verified)) error("Could not finalize verified APK")
+                commitVerifiedApk(temporary, verified)
                 verified
             } catch (error: Exception) {
                 temporary.delete()
-                verified.delete()
+                // A failed download or checksum must never remove a previously verified APK.
                 throw error
             }
         }
