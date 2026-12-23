@@ -6,6 +6,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import java.nio.file.Files
 
 /**
  * The desktop's update check without the network: the version it compares, the package it names
@@ -154,6 +155,43 @@ class DesktopUpdateTest {
         assertEquals(digest, update.checksumDigest)
         assertEquals("https://github.com/Kolya-YT/Rustify-RU/releases/download/v5.1.0/$packageName", update.downloadUrl)
         assertEquals("https://github.com/Kolya-YT/Rustify-RU/releases/download/v5.1.0/SHA256SUMS", update.checksumUrl)
+    }
+
+    @Test
+    fun verifiedPackageCommitReplacesOldFileOnlyAfterStagingExists() {
+        val directory = Files.createTempDirectory("rustify-update-test").toFile()
+        try {
+            val target = java.io.File(directory, "package.deb")
+            val temporary = java.io.File(directory, "new.part")
+            target.writeText("previous verified package")
+            temporary.writeText("new verified package")
+
+            DesktopUpdate.commitVerifiedFile(temporary, target)
+
+            assertEquals("new verified package", target.readText())
+            assertFalse(temporary.exists())
+            assertEquals(emptyList(), directory.listFiles()?.filter { it.name.endsWith(".bak") })
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun verifiedPackageCommitDoesNotDeleteExistingTargetWhenTemporaryIsMissing() {
+        val directory = Files.createTempDirectory("rustify-update-test").toFile()
+        try {
+            val target = java.io.File(directory, "package.deb")
+            val missingTemporary = java.io.File(directory, "missing.part")
+            target.writeText("previous verified package")
+
+            assertFailsWith<IllegalStateException> {
+                DesktopUpdate.commitVerifiedFile(missingTemporary, target)
+            }
+
+            assertEquals("previous verified package", target.readText())
+        } finally {
+            directory.deleteRecursively()
+        }
     }
 
     @Test
