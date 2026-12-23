@@ -88,6 +88,12 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            // CI can produce installable preview APKs without the private production keystore.
+            // These are signed with the per-run Android debug key and must never be published
+            // as production updates; configure the release keystore secrets for that.
+            if (System.getenv("RUSTIFY_RELEASE_DEBUG_SIGNING") == "true") {
+                signingConfig = signingConfigs.getByName("debug")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
