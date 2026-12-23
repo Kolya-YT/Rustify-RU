@@ -59,5 +59,5 @@ private fun startRecognition(
 )
 
 private fun stopRecognition(): Unit = js(
-    "if (window.__rustifyDjRecognition) { try { window.__rustifyDjRecognition.abort(); } catch (_) {} window.__rustifyDjRecognition = null; }"
+    "(function() { if (window.__rustifyDjRecognition) { try { window.__rustifyDjRecognition.abort(); } catch (_) {} window.__rustifyDjRecognition = null; } })()"
 )
