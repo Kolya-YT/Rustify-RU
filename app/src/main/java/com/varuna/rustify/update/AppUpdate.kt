@@ -26,8 +26,8 @@ import java.util.concurrent.TimeUnit
  */
 object AppUpdate {
 
-    const val OWNER = "PabloSoage"
-    const val REPO = "Rustify"
+    const val OWNER = "Kolya-YT"
+    const val REPO = "Rustify-RU"
     const val RELEASES_PAGE = "https://github.com/$OWNER/$REPO/releases/latest"
     private const val LATEST_API = "https://api.github.com/repos/$OWNER/$REPO/releases/latest"
     // Newest-first list of releases, used to build a cumulative changelog covering every version
