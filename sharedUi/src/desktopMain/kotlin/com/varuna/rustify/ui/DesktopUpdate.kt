@@ -261,24 +261,30 @@ object DesktopUpdate {
             }
             val actual = digest.digest().joinToString("") { "%02x".format(it) }
             require(actual == expected) { "Downloaded package SHA-256 verification failed" }
-            // Preserve a previously verified package until the new one is fully committed.
-            val backup = if (target.exists()) File.createTempFile("rustify-update-previous-", ".bak", directory) else null
-            if (backup != null) {
-                if (!backup.delete() || !target.renameTo(backup)) error("Cannot preserve previous staged package")
-            }
-            if (!temporary.renameTo(target)) {
-                if (backup != null && !backup.renameTo(target)) {
-                    error("Cannot finalize package and cannot restore previous verified package: ${backup.absolutePath}")
-                }
-                error("Cannot finalize verified package")
-            }
-            backup?.delete()
+            commitVerifiedFile(temporary, target)
             target
         } catch (error: Exception) {
             temporary.delete()
             // Never delete target here: it may be a valid package from an earlier successful run.
             throw error
         }
+    }
+
+    /** Commit a verified temporary file without sacrificing a previous verified package. */
+    internal fun commitVerifiedFile(temporary: File, target: File) {
+        require(temporary.parentFile == target.parentFile) { "Update files must share a directory" }
+        val directory = target.parentFile ?: error("Update target has no parent directory")
+        val backup = if (target.exists()) File.createTempFile("rustify-update-previous-", ".bak", directory) else null
+        if (backup != null && (!backup.delete() || !target.renameTo(backup))) {
+            error("Cannot preserve previous staged package")
+        }
+        if (!temporary.renameTo(target)) {
+            if (backup != null && !backup.renameTo(target)) {
+                error("Cannot finalize package and cannot restore previous verified package: ${backup.absolutePath}")
+            }
+            error("Cannot finalize verified package")
+        }
+        backup?.delete()
     }
 
     private fun isSafeAssetName(value: String): Boolean =
