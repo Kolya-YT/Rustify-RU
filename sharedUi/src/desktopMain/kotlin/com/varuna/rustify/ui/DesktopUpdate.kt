@@ -270,6 +270,16 @@ object DesktopUpdate {
         }
     }
 
+    /** Open the staging directory in the system file manager; never execute the package. */
+    fun openDownloadFolder(file: File) {
+        require(file.isFile) { "Verified update package does not exist" }
+        val parent = file.parentFile ?: error("Update package has no parent directory")
+        require(parent.isDirectory) { "Update staging directory does not exist" }
+        require(java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
+            "The system file manager is not available"
+        }
+        java.awt.Desktop.getDesktop().open(parent)
+    }
     /** Commit a verified temporary file without sacrificing a previous verified package. */
     internal fun commitVerifiedFile(temporary: File, target: File) {
         require(temporary.parentFile == target.parentFile) { "Update files must share a directory" }
