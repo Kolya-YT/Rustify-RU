@@ -23,10 +23,10 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use tao::dpi::LogicalSize;
 use tao::event::{Event, StartCause, WindowEvent};
@@ -42,15 +42,8 @@ const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/
 /// script on open.spotify.com, which sets `sp_dc` without a page load anyone is told about.
 const POLL: Duration = Duration::from_secs(1);
 
-/// The per-run data folders, under the system's temporary folder.
-const DATA_PREFIX: &str = "rustify-login-";
-
-/// A folder older than this belongs to a run that was killed before it could clean up.
-const STALE_AFTER: Duration = Duration::from_secs(60 * 60);
-
 static ANSWERED: AtomicBool = AtomicBool::new(false);
 static SIGNED_IN: AtomicBool = AtomicBool::new(false);
-static DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
 
 #[derive(Debug)]
 enum UserEvent {
@@ -71,9 +64,8 @@ fn main() {
     install_panic_hook();
 
     let args = parse_args().unwrap_or_else(|e| fail(&e));
-    let data_dir = make_data_dir()
-        .unwrap_or_else(|e| fail(&format!("cannot create the browser's data folder: {e}")));
-    let _ = DATA_DIR.set(data_dir.clone());
+    let data_dir = persistent_data_dir(args.youtube_music)
+        .unwrap_or_else(|e| fail(&format!("cannot create the sign-in profile: {e}")));
 
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
@@ -85,16 +77,13 @@ fn main() {
         .build(&event_loop)
         .unwrap_or_else(|e| fail(&format!("cannot open the window: {e}")));
 
-    // A clean cookie jar every time, so a session left over from an earlier sign-in cannot log in on
-    // its own (on the phone that is what `onLoginFailed` clears). Incognito is what makes it clean on
-    // macOS and Linux: WKWebView ignores a data folder and keeps one store per app, and WebKitGTK's
-    // ephemeral context writes nothing. The folder is for WebView2, which otherwise writes beside the
-    // executable — read-only under Program Files — and it is deleted on the way out.
+    // Keep a separate, persistent browser profile for Spotify and YouTube Music. This lets a
+    // previously authenticated account reconnect with one click instead of repeating credentials.
+    // The profile lives in the user's app-data directory, never beside the installed executable.
     let mut context = WebContext::new(Some(data_dir.clone()));
     let on_load = proxy.clone();
     let builder = WebViewBuilder::new_with_web_context(&mut context)
         .with_url(if args.youtube_music { GOOGLE_LOGIN.to_string() } else { login_url(&args.lang) })
-        .with_incognito(true)
         // A password manager's paste.
         .with_clipboard(true)
         // The challenge step and the "continue with" providers can open a second window; refused,
@@ -153,9 +142,6 @@ fn main() {
                 // The webview first: WebView2's processes hold the data folder until it is gone.
                 drop(webview.take());
                 drop(window.take());
-                if let Some(dir) = DATA_DIR.get() {
-                    remove_data_dir(dir);
-                }
                 return;
             }
             _ => false,
@@ -270,9 +256,6 @@ fn answer(line: &str) {
 /// A failure to start: `{"error":…}` and exit 2.
 fn fail(message: &str) -> ! {
     answer(&format!("{{\"error\":{}}}", json_string(message)));
-    if let Some(dir) = DATA_DIR.get() {
-        remove_data_dir(dir);
-    }
     std::process::exit(2)
 }
 
@@ -287,9 +270,6 @@ fn install_panic_hook() {
             .or_else(|| payload.downcast_ref::<String>().cloned())
             .unwrap_or_else(|| "the sign-in window failed".to_string());
         answer(&format!("{{\"error\":{}}}", json_string(&message)));
-        if let Some(dir) = DATA_DIR.get() {
-            remove_data_dir(dir);
-        }
         // Signed in and then failed on the way out: the answer already given stands.
         std::process::exit(if SIGNED_IN.load(Ordering::SeqCst) { 0 } else { 2 })
     }));
@@ -313,45 +293,26 @@ fn json_string(s: &str) -> String {
     out
 }
 
-fn make_data_dir() -> std::io::Result<PathBuf> {
-    let tmp = std::env::temp_dir();
-    sweep_stale(&tmp);
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let dir = tmp.join(format!("{DATA_PREFIX}{}-{nanos}", std::process::id()));
+fn persistent_data_dir(youtube_music: bool) -> std::io::Result<PathBuf> {
+    let service = if youtube_music { "youtube-music" } else { "spotify" };
+    #[cfg(target_os = "windows")]
+    let base = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("APPDATA").map(PathBuf::from))
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "LOCALAPPDATA is not set"))?;
+
+    #[cfg(target_os = "macos")]
+    let base = PathBuf::from(std::env::var_os("HOME")
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "HOME is not set"))?)
+        .join("Library").join("Application Support");
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let base = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local").join("share")))
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "neither XDG_DATA_HOME nor HOME is set"))?;
+
+    let dir = base.join("Rustify").join("sign-in").join(service);
     std::fs::create_dir_all(&dir)?;
     Ok(dir)
-}
-
-/// The folders of runs that were killed (the app's Cancel ends with a kill if asking is not enough).
-fn sweep_stale(tmp: &Path) {
-    let Ok(entries) = std::fs::read_dir(tmp) else { return };
-    for entry in entries.flatten() {
-        if !entry.file_name().to_string_lossy().starts_with(DATA_PREFIX) {
-            continue;
-        }
-        let stale = entry
-            .metadata()
-            .and_then(|m| m.modified())
-            .ok()
-            .and_then(|t| t.elapsed().ok())
-            .is_some_and(|age| age > STALE_AFTER);
-        if stale {
-            let _ = std::fs::remove_dir_all(entry.path());
-        }
-    }
-}
-
-/// WebView2's browser processes let go of the folder a moment after the webview is dropped, so a
-/// few tries; elsewhere the first one works.
-fn remove_data_dir(dir: &Path) {
-    for _ in 0..20 {
-        match std::fs::remove_dir_all(dir) {
-            Ok(()) => return,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
-            Err(_) => std::thread::sleep(Duration::from_millis(100)),
-        }
-    }
 }
