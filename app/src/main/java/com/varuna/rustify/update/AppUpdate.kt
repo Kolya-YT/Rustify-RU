@@ -225,9 +225,18 @@ object AppUpdate {
             require(isTrustedDownloadUrl(response.request.url.toString())) { "Untrusted redirected checksum URL" }
             if (!response.isSuccessful) error("Checksum manifest HTTP ${response.code}")
             val bytes = response.body.byteStream().use { input ->
-                input.readNBytes((MAX_MANIFEST_BYTES + 1).toInt())
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(8 * 1024)
+                var total = 0
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    require(total <= MAX_MANIFEST_BYTES) { "Checksum manifest is too large" }
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray()
             }
-            require(bytes.size <= MAX_MANIFEST_BYTES) { "Checksum manifest is too large" }
             return bytes.toString(Charsets.UTF_8)
         }
     }
