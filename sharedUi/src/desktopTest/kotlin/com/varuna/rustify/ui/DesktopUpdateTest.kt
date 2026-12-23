@@ -134,6 +134,29 @@ class DesktopUpdateTest {
     }
 
     @Test
+    fun selectedReleaseCarriesExactDownloadAndChecksumMetadata() {
+        val packageName = "rustify-5.1.0-linux-x86_64.deb"
+        val digest = "c".repeat(64)
+        val release = DesktopUpdate.Release(
+            tag = "v5.1.0",
+            title = "Rustify 5.1.0",
+            body = "notes",
+            htmlUrl = "https://github.com/Kolya-YT/Rustify-RU/releases/tag/v5.1.0",
+            assets = listOf(packageName, "SHA256SUMS"),
+            assetDetails = listOf(
+                DesktopUpdate.ReleaseAsset(packageName, "https://github.com/Kolya-YT/Rustify-RU/releases/download/v5.1.0/$packageName", 1234L, digest),
+                DesktopUpdate.ReleaseAsset("SHA256SUMS", "https://github.com/Kolya-YT/Rustify-RU/releases/download/v5.1.0/SHA256SUMS", 256L),
+            ),
+        )
+        val update = DesktopUpdate.pick(listOf(release), "5.0.0", "linux-x86_64", listOf(".deb"))!!
+        assertEquals(packageName, update.asset)
+        assertEquals(1234L, update.assetSize)
+        assertEquals(digest, update.checksumDigest)
+        assertEquals("https://github.com/Kolya-YT/Rustify-RU/releases/download/v5.1.0/$packageName", update.downloadUrl)
+        assertEquals("https://github.com/Kolya-YT/Rustify-RU/releases/download/v5.1.0/SHA256SUMS", update.checksumUrl)
+    }
+
+    @Test
     fun theNotesAsPlainText() {
         assertEquals(
             "Player\n\nFaster start and better lyrics.",
