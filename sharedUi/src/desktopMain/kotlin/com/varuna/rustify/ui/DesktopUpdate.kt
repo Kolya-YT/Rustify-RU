@@ -14,8 +14,8 @@ import org.json.JSONObject
 /**
  * The phone's update check (`app/.../update/AppUpdate.kt`) for the desktop: the same two GitHub
  * endpoints, merged for the same reason, and the same numeric comparison. What differs is the end:
- * no download and no install — the release page opens in the browser, and the dialog names the
- * package for this computer, by the names the release workflow gives them
+ * a verified package can be staged in the app cache; installation remains a separate,
+ * platform-specific operation. The dialog also links to the release page.
  * (`Rustify-<version>-<os>-<arch>.msi`, `rustify-<version>-linux-x86_64.deb`, …).
  *
  * A release counts only if it carries a package for this computer: the APKs are often published on
@@ -214,7 +214,7 @@ object DesktopUpdate {
         onProgress: (Float) -> Unit = {},
     ): File = withContext(Dispatchers.IO) {
         val name = info.asset ?: error("No desktop package selected")
-        require(File(name).name == name && name.isNotBlank()) { "Invalid update asset name" }
+        require(isSafeAssetName(name)) { "Invalid update asset name" }
         val url = info.downloadUrl ?: error("Release asset has no download URL")
         require(isTrustedDownloadUrl(url)) { "Untrusted release download URL" }
         val expected = info.checksumDigest ?: run {
@@ -281,6 +281,9 @@ object DesktopUpdate {
         }
     }
 
+    private fun isSafeAssetName(value: String): Boolean =
+        value.isNotBlank() && value != "." && value != ".." && value.matches(Regex("[A-Za-z0-9._+-]+"))
+
     private fun isTrustedDownloadUrl(value: String): Boolean = runCatching {
         val uri = java.net.URI(value)
         uri.scheme == "https" && uri.host?.lowercase() in setOf(
@@ -301,7 +304,7 @@ object DesktopUpdate {
 
     /** Resolve exactly one GNU sha256sum entry for a safe asset basename. */
     internal fun expectedSha256(manifest: String, fileName: String): String {
-        require(fileName.isNotBlank() && File(fileName).name == fileName) { "Invalid update asset name" }
+        require(isSafeAssetName(fileName)) { "Invalid update asset name" }
         val matches = manifest.lineSequence().mapNotNull { line ->
             val match = Regex("^([a-fA-F0-9]{64})[ *](.+?)\\s*$").matchEntire(line) ?: return@mapNotNull null
             val listedName = match.groupValues[2].trimStart().removePrefix("./")
