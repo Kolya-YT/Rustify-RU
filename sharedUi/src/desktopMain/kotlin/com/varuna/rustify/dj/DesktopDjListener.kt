@@ -1,6 +1,5 @@
 package com.varuna.rustify.dj
 
-import kotlinx.coroutines.CancellationException
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.util.Locale
@@ -32,60 +31,21 @@ class DesktopDjListener : DjListener {
         val script = """
             [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new()
             Add-Type -AssemblyName System.Speech
+            $recognizer = $null
             try {
-              ${'$'}culture = [System.Globalization.CultureInfo]::GetCultureInfo('$locale')
-              ${'$'}recognizer = [System.Speech.Recognition.SpeechRecognitionEngine]::new(${'$'}culture)
-              ${'$'}recognizer.LoadGrammar([System.Speech.Recognition.DictationGrammar]::new())
-              ${'$'}recognizer.SetInputToDefaultAudioDevice()
-              ${'$'}result = ${'$'}recognizer.Recognize([TimeSpan]::FromSeconds(15))
-              if (${' -and -not [string]::IsNullOrWhiteSpace(${'$'}result.Text)) {
-                [Console]::WriteLine(${'$'}result.Text)
+              $culture = [System.Globalization.CultureInfo]::GetCultureInfo('$locale')
+              $recognizer = [System.Speech.Recognition.SpeechRecognitionEngine]::new($culture)
+              $recognizer.LoadGrammar([System.Speech.Recognition.DictationGrammar]::new())
+              $recognizer.SetInputToDefaultAudioDevice()
+              $result = $recognizer.Recognize([TimeSpan]::FromSeconds(15))
+              if ($null -ne $result -and -not [string]::IsNullOrWhiteSpace($result.Text)) {
+                [Console]::WriteLine($result.Text)
               }
-              ${'$'}recognizer.Dispose()
             } catch {
-              [Console]::Error.WriteLine(${'$'}_.Exception.Message)
+              [Console]::Error.WriteLine($_.Exception.Message)
               exit 2
-            }
-        """.trimIndent()
-        Thread({
-            try {
-                val p = ProcessBuilder(
-                    "powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive",
-                    "-ExecutionPolicy", "Bypass", "-Command", script
-                ).redirectErrorStream(false).start()
-                process = p
-                val output = BufferedReader(InputStreamReader(p.inputStream, Charsets.UTF_8)).use { it.readText().trim() }
-                val error = BufferedReader(InputStreamReader(p.errorStream, Charsets.UTF_8)).use { it.readText().trim() }
-                val exit = p.waitFor()
-                if (active.get()) {
-                    if (exit == 0 && output.isNotBlank()) onResult(output)
-                    else onError()
-                }
-                if (error.isNotBlank()) System.err.println("Rustify DJ speech recognition: $error")
-            } catch (_: CancellationException) {
-                onError()
-            } catch (_: Throwable) {
-                if (active.get()) onError()
             } finally {
-                active.set(false)
-                process = null
-            }
-        }, "rustify-dj-speech").apply { isDaemon = true; start() }
-    }
-
-    override fun stop() {
-        active.set(false)
-        process?.destroyForcibly()
-        process = null
-    }
-}
-}null -ne ${' -and -not [string]::IsNullOrWhiteSpace(${'$'}result.Text)) {
-                [Console]::WriteLine(${'$'}result.Text)
-              }
-              ${'$'}recognizer.Dispose()
-            } catch {
-              [Console]::Error.WriteLine(${'$'}_.Exception.Message)
-              exit 2
+              if ($null -ne $recognizer) { $recognizer.Dispose() }
             }
         """.trimIndent()
         Thread({
@@ -93,59 +53,17 @@ class DesktopDjListener : DjListener {
                 val p = ProcessBuilder(
                     "powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive",
                     "-ExecutionPolicy", "Bypass", "-Command", script
-                ).redirectErrorStream(false).start()
+                ).redirectErrorStream(true).start()
                 process = p
-                val output = BufferedReader(InputStreamReader(p.inputStream, Charsets.UTF_8)).use { it.readText().trim() }
-                val error = BufferedReader(InputStreamReader(p.errorStream, Charsets.UTF_8)).use { it.readText().trim() }
+                val output = BufferedReader(InputStreamReader(p.inputStream, Charsets.UTF_8))
+                    .use { it.readText().trim() }
                 val exit = p.waitFor()
                 if (active.get()) {
-                    if (exit == 0 && output.isNotBlank()) onResult(output)
-                    else onError()
+                    if (exit == 0 && output.isNotBlank()) onResult(output) else onError()
                 }
-                if (error.isNotBlank()) System.err.println("Rustify DJ speech recognition: $error")
-            } catch (_: CancellationException) {
-                onError()
-            } catch (_: Throwable) {
-                if (active.get()) onError()
-            } finally {
-                active.set(false)
-                process = null
-            }
-        }, "rustify-dj-speech").apply { isDaemon = true; start() }
-    }
-
-    override fun stop() {
-        active.set(false)
-        process?.destroyForcibly()
-        process = null
-    }
-}
-}result -and -not [string]::IsNullOrWhiteSpace(${'$'}result.Text)) {
-                [Console]::WriteLine(${'$'}result.Text)
-              }
-              ${'$'}recognizer.Dispose()
-            } catch {
-              [Console]::Error.WriteLine(${'$'}_.Exception.Message)
-              exit 2
-            }
-        """.trimIndent()
-        Thread({
-            try {
-                val p = ProcessBuilder(
-                    "powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive",
-                    "-ExecutionPolicy", "Bypass", "-Command", script
-                ).redirectErrorStream(false).start()
-                process = p
-                val output = BufferedReader(InputStreamReader(p.inputStream, Charsets.UTF_8)).use { it.readText().trim() }
-                val error = BufferedReader(InputStreamReader(p.errorStream, Charsets.UTF_8)).use { it.readText().trim() }
-                val exit = p.waitFor()
-                if (active.get()) {
-                    if (exit == 0 && output.isNotBlank()) onResult(output)
-                    else onError()
+                if (exit != 0 && output.isNotBlank()) {
+                    System.err.println("Rustify DJ speech recognition: $output")
                 }
-                if (error.isNotBlank()) System.err.println("Rustify DJ speech recognition: $error")
-            } catch (_: CancellationException) {
-                onError()
             } catch (_: Throwable) {
                 if (active.get()) onError()
             } finally {
