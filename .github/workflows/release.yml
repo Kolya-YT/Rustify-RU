@@ -29,6 +29,7 @@ jobs:
   # For manual runs, create the requested version tag on the selected main commit.
   # Tag-push runs already have their tag and skip this job.
   prepare:
+    if: ${{ github.actor != 'github-actions[bot]' }}
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.resolve.outputs.tag }}
