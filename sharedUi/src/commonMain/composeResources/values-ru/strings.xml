@@ -355,4 +355,5 @@
     <string name="jam_connected">Подключено</string>
     <string name="jam_leaving">Выходим из комнаты…</string>
     <string name="jam_host_participant">%1$s · ведущий</string>
+    <string name="jam_error">Ошибка комнаты: %1$s</string>
 </resources>
