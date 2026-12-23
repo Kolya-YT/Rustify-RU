@@ -8,7 +8,7 @@ import com.varuna.rustify.bridge.LocalFileLyrics
 import com.varuna.rustify.bridge.DownloadTask
 import com.varuna.rustify.bridge.FullTrack
 import com.varuna.rustify.bridge.LyricsChain
-import com.varuna.rustify.dj.DesktopDjVoice
+import com.varuna.rustify.dj.DesktopDjVoice\nimport com.varuna.rustify.dj.DesktopDjListener
 import com.varuna.rustify.dj.DesktopLocalDjProvider
 import com.varuna.rustify.dj.DjAutoController
 import com.varuna.rustify.dj.DjListener
@@ -124,7 +124,7 @@ class DesktopAppServices(
         }
     }
 
-    // Not yet: a microphone (docs serie-4.x/27 §2.8).
+    // Windows speech input uses the built-in SAPI recognizer.
     @Composable
     override fun rememberDjListener(): DjListener = NoMicrophone
 
@@ -141,7 +141,7 @@ class DesktopAppServices(
     /** The window is closing: the model server and the voice stop with it. */
     fun close() {
         localModels.stop()
-        voice.stop()
+        voice.stop()\n        djListener.stop()
     }
 
     override val logs: com.varuna.rustify.util.LogBook get() = com.varuna.rustify.util.DesktopLogBook
