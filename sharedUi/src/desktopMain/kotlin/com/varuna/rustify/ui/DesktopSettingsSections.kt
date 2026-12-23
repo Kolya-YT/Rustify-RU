@@ -346,6 +346,15 @@ internal fun DesktopUpdateDialog(info: DesktopUpdate.UpdateInfo, onDismiss: () -
                         Text("Open download folder", color = Green)
                     }
                 }
+                downloadedFile?.takeIf { it.extension.equals("AppImage", ignoreCase = true) }?.let { file ->
+                    TextButton(onClick = {
+                        runCatching { DesktopUpdate.scheduleAppImageUpdate(file) }
+                            .onSuccess { resultMessage = "AppImage update is staged. Quit Rustify normally to let the helper replace it, verify launch, and roll back if startup fails." }
+                            .onFailure { resultMessage = "Could not schedule AppImage update: ${it.message ?: "unknown error"}" }
+                    }) {
+                        Text("Prepare AppImage update", color = Green)
+                    }
+                }
                 downloadedFile?.let { file ->
                     val installable = file.extension.lowercase() in setOf("msi", "exe", "deb", "rpm", "dmg")
                     if (installable) {
