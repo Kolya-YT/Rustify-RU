@@ -144,7 +144,7 @@ class JamSession(
         }
         revision = after
         lastApplied = -1
-        _ui.value = Ui(role = if (host) Role.HOST else Role.GUEST, code = pretty(code), connected = true)
+        _ui.value = Ui(role = if (host) Role.HOST else Role.GUEST, code = pretty(code), connected = false)
         if (!host) player.intercept = ::forward
         jobs += scope.launch { pollLoop() }
         if (host) jobs += scope.launch { publishLoop() }
