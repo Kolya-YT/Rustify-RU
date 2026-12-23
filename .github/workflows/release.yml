@@ -410,6 +410,7 @@ jobs:
           require_file "*-windows-x86_64.msi"
           require_file "*-windows-x86_64-setup.exe"
           require_file "*-windows-x86_64-portable.zip"
+          require_file "*-macos-arm64.dmg"
           require_file "*-linux-x86_64.deb"
           require_file "*-linux-x86_64.rpm"
           require_file "*-linux-x86_64.AppImage"
