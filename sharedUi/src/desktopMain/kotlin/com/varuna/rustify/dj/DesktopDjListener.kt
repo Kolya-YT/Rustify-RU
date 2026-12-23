@@ -31,7 +31,7 @@ class DesktopDjListener : DjListener {
         val script = """
             [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new()
             Add-Type -AssemblyName System.Speech
-            $recognizer = $null
+            ${'recognizer = $null
             try {
               $culture = [System.Globalization.CultureInfo]::GetCultureInfo('$locale')
               $recognizer = [System.Speech.Recognition.SpeechRecognitionEngine]::new($culture)
@@ -46,6 +46,181 @@ class DesktopDjListener : DjListener {
               exit 2
             } finally {
               if ($null -ne $recognizer) { $recognizer.Dispose() }
+            }
+}recognizer = ${'null
+            try {
+              $culture = [System.Globalization.CultureInfo]::GetCultureInfo('$locale')
+              $recognizer = [System.Speech.Recognition.SpeechRecognitionEngine]::new($culture)
+              $recognizer.LoadGrammar([System.Speech.Recognition.DictationGrammar]::new())
+              $recognizer.SetInputToDefaultAudioDevice()
+              $result = $recognizer.Recognize([TimeSpan]::FromSeconds(15))
+              if ($null -ne $result -and -not [string]::IsNullOrWhiteSpace($result.Text)) {
+                [Console]::WriteLine($result.Text)
+              }
+            } catch {
+              [Console]::Error.WriteLine($_.Exception.Message)
+              exit 2
+            } finally {
+              if ($null -ne $recognizer) { $recognizer.Dispose() }
+            }
+}null
+            try {
+              ${'culture = [System.Globalization.CultureInfo]::GetCultureInfo('$locale')
+              $recognizer = [System.Speech.Recognition.SpeechRecognitionEngine]::new($culture)
+              $recognizer.LoadGrammar([System.Speech.Recognition.DictationGrammar]::new())
+              $recognizer.SetInputToDefaultAudioDevice()
+              $result = $recognizer.Recognize([TimeSpan]::FromSeconds(15))
+              if ($null -ne $result -and -not [string]::IsNullOrWhiteSpace($result.Text)) {
+                [Console]::WriteLine($result.Text)
+              }
+            } catch {
+              [Console]::Error.WriteLine($_.Exception.Message)
+              exit 2
+            } finally {
+              if ($null -ne $recognizer) { $recognizer.Dispose() }
+            }
+}culture = [System.Globalization.CultureInfo]::GetCultureInfo('${'locale')
+              $recognizer = [System.Speech.Recognition.SpeechRecognitionEngine]::new($culture)
+              $recognizer.LoadGrammar([System.Speech.Recognition.DictationGrammar]::new())
+              $recognizer.SetInputToDefaultAudioDevice()
+              $result = $recognizer.Recognize([TimeSpan]::FromSeconds(15))
+              if ($null -ne $result -and -not [string]::IsNullOrWhiteSpace($result.Text)) {
+                [Console]::WriteLine($result.Text)
+              }
+            } catch {
+              [Console]::Error.WriteLine($_.Exception.Message)
+              exit 2
+            } finally {
+              if ($null -ne $recognizer) { $recognizer.Dispose() }
+            }
+}locale')
+              ${'recognizer = [System.Speech.Recognition.SpeechRecognitionEngine]::new($culture)
+              $recognizer.LoadGrammar([System.Speech.Recognition.DictationGrammar]::new())
+              $recognizer.SetInputToDefaultAudioDevice()
+              $result = $recognizer.Recognize([TimeSpan]::FromSeconds(15))
+              if ($null -ne $result -and -not [string]::IsNullOrWhiteSpace($result.Text)) {
+                [Console]::WriteLine($result.Text)
+              }
+            } catch {
+              [Console]::Error.WriteLine($_.Exception.Message)
+              exit 2
+            } finally {
+              if ($null -ne $recognizer) { $recognizer.Dispose() }
+            }
+}recognizer = [System.Speech.Recognition.SpeechRecognitionEngine]::new(${'culture)
+              $recognizer.LoadGrammar([System.Speech.Recognition.DictationGrammar]::new())
+              $recognizer.SetInputToDefaultAudioDevice()
+              $result = $recognizer.Recognize([TimeSpan]::FromSeconds(15))
+              if ($null -ne $result -and -not [string]::IsNullOrWhiteSpace($result.Text)) {
+                [Console]::WriteLine($result.Text)
+              }
+            } catch {
+              [Console]::Error.WriteLine($_.Exception.Message)
+              exit 2
+            } finally {
+              if ($null -ne $recognizer) { $recognizer.Dispose() }
+            }
+}culture)
+              ${'recognizer.LoadGrammar([System.Speech.Recognition.DictationGrammar]::new())
+              $recognizer.SetInputToDefaultAudioDevice()
+              $result = $recognizer.Recognize([TimeSpan]::FromSeconds(15))
+              if ($null -ne $result -and -not [string]::IsNullOrWhiteSpace($result.Text)) {
+                [Console]::WriteLine($result.Text)
+              }
+            } catch {
+              [Console]::Error.WriteLine($_.Exception.Message)
+              exit 2
+            } finally {
+              if ($null -ne $recognizer) { $recognizer.Dispose() }
+            }
+}recognizer.LoadGrammar([System.Speech.Recognition.DictationGrammar]::new())
+              ${'recognizer.SetInputToDefaultAudioDevice()
+              $result = $recognizer.Recognize([TimeSpan]::FromSeconds(15))
+              if ($null -ne $result -and -not [string]::IsNullOrWhiteSpace($result.Text)) {
+                [Console]::WriteLine($result.Text)
+              }
+            } catch {
+              [Console]::Error.WriteLine($_.Exception.Message)
+              exit 2
+            } finally {
+              if ($null -ne $recognizer) { $recognizer.Dispose() }
+            }
+}recognizer.SetInputToDefaultAudioDevice()
+              ${'result = $recognizer.Recognize([TimeSpan]::FromSeconds(15))
+              if ($null -ne $result -and -not [string]::IsNullOrWhiteSpace($result.Text)) {
+                [Console]::WriteLine($result.Text)
+              }
+            } catch {
+              [Console]::Error.WriteLine($_.Exception.Message)
+              exit 2
+            } finally {
+              if ($null -ne $recognizer) { $recognizer.Dispose() }
+            }
+}result = ${'recognizer.Recognize([TimeSpan]::FromSeconds(15))
+              if ($null -ne $result -and -not [string]::IsNullOrWhiteSpace($result.Text)) {
+                [Console]::WriteLine($result.Text)
+              }
+            } catch {
+              [Console]::Error.WriteLine($_.Exception.Message)
+              exit 2
+            } finally {
+              if ($null -ne $recognizer) { $recognizer.Dispose() }
+            }
+}recognizer.Recognize([TimeSpan]::FromSeconds(15))
+              if (${'null -ne $result -and -not [string]::IsNullOrWhiteSpace($result.Text)) {
+                [Console]::WriteLine($result.Text)
+              }
+            } catch {
+              [Console]::Error.WriteLine($_.Exception.Message)
+              exit 2
+            } finally {
+              if ($null -ne $recognizer) { $recognizer.Dispose() }
+            }
+}null -ne ${'result -and -not [string]::IsNullOrWhiteSpace($result.Text)) {
+                [Console]::WriteLine($result.Text)
+              }
+            } catch {
+              [Console]::Error.WriteLine($_.Exception.Message)
+              exit 2
+            } finally {
+              if ($null -ne $recognizer) { $recognizer.Dispose() }
+            }
+}result -and -not [string]::IsNullOrWhiteSpace(${'result.Text)) {
+                [Console]::WriteLine($result.Text)
+              }
+            } catch {
+              [Console]::Error.WriteLine($_.Exception.Message)
+              exit 2
+            } finally {
+              if ($null -ne $recognizer) { $recognizer.Dispose() }
+            }
+}result.Text)) {
+                [Console]::WriteLine(${'result.Text)
+              }
+            } catch {
+              [Console]::Error.WriteLine($_.Exception.Message)
+              exit 2
+            } finally {
+              if ($null -ne $recognizer) { $recognizer.Dispose() }
+            }
+}result.Text)
+              }
+            } catch {
+              [Console]::Error.WriteLine(${'_.Exception.Message)
+              exit 2
+            } finally {
+              if ($null -ne $recognizer) { $recognizer.Dispose() }
+            }
+}_.Exception.Message)
+              exit 2
+            } finally {
+              if (${'null -ne $recognizer) { $recognizer.Dispose() }
+            }
+}null -ne ${'recognizer) { $recognizer.Dispose() }
+            }
+}recognizer) { ${'recognizer.Dispose() }
+            }
+}recognizer.Dispose() }
             }
         """.trimIndent()
         Thread({
