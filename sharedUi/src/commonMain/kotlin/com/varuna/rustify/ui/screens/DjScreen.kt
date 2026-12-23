@@ -35,6 +35,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -166,65 +167,60 @@ fun DjScreen(
         }
     }
 
-    fun listen() {
+    val voiceControlEnabled = remember(platform) { DjSettings.voiceControlEnabled(platform) }
+    var voiceListening by remember { mutableStateOf(false) }
+
+    fun listenContinuously() {
+        if (!voiceListening || !speech.isAvailable()) return
         speech.listen(
             languageTag = voiceLang,
             onResult = { phrase ->
                 when (val command = DjVoiceCommands.parse(phrase)) {
-                    DjVoiceCommand.Play -> {
-                        player.play()
-                        services.djVoice.speak(DjPhrases.commandResponse(voiceLang, "play"))
-                    }
-                    DjVoiceCommand.Pause -> {
-                        player.pause()
-                        services.djVoice.speak(DjPhrases.commandResponse(voiceLang, "pause"))
-                    }
-                    DjVoiceCommand.Next -> {
-                        if (DjAutoController.isActive) DjAutoController.next() else player.skipToNext()
-                        services.djVoice.speak(DjPhrases.commandResponse(voiceLang, "next"))
-                    }
-                    DjVoiceCommand.Previous -> {
-                        player.skipToPrevious()
-                        services.djVoice.speak(DjPhrases.commandResponse(voiceLang, "previous"))
-                    }
-                    DjVoiceCommand.StopDj -> {
-                        DjAutoController.stop()
-                        services.djVoice.speak(DjPhrases.commandResponse(voiceLang, "stopped"))
-                    }
-                    DjVoiceCommand.StartDj -> {
-                        DjAutoController.start(platform, player, services.djVoice, spotifyRepo, favoritesProvider)
-                        services.djVoice.speak(DjPhrases.commandResponse(voiceLang, "started"))
-                    }
+                    DjVoiceCommand.Play -> { player.play(); services.djVoice.speak(DjPhrases.commandResponse(voiceLang, "play")) }
+                    DjVoiceCommand.Pause -> { player.pause(); services.djVoice.speak(DjPhrases.commandResponse(voiceLang, "pause")) }
+                    DjVoiceCommand.Next -> { if (DjAutoController.isActive) DjAutoController.next() else player.skipToNext(); services.djVoice.speak(DjPhrases.commandResponse(voiceLang, "next")) }
+                    DjVoiceCommand.Previous -> { player.skipToPrevious(); services.djVoice.speak(DjPhrases.commandResponse(voiceLang, "previous")) }
+                    DjVoiceCommand.StopDj -> { DjAutoController.stop(); services.djVoice.speak(DjPhrases.commandResponse(voiceLang, "stopped")) }
+                    DjVoiceCommand.StartDj -> { DjAutoController.start(platform, player, services.djVoice, spotifyRepo, favoritesProvider); services.djVoice.speak(DjPhrases.commandResponse(voiceLang, "started")) }
                     DjVoiceCommand.ChangeMood -> {
-                        if (DjAutoController.isActive) {
-                            DjAutoController.next()
-                            services.djVoice.speak(DjPhrases.commandResponse(voiceLang, "mood"))
-                        } else {
-                            services.djVoice.speak(DjPhrases.commandResponse(voiceLang, "not_active"))
-                        }
+                        if (DjAutoController.isActive) { DjAutoController.next(); services.djVoice.speak(DjPhrases.commandResponse(voiceLang, "mood")) }
+                        else services.djVoice.speak(DjPhrases.commandResponse(voiceLang, "not_active"))
                     }
-                    is DjVoiceCommand.Recommendation -> {
-                        request = command.request
-                        startDj(command.request)
-                    }
+                    is DjVoiceCommand.Recommendation -> if (command.request.isNotBlank()) { request = command.request; startDj(command.request) }
                 }
+                // Re-arm the one-shot platform recognizer after every spoken phrase.
+                if (voiceListening) listenContinuously()
             },
             onError = {
-                platform.toast(micUnavailableMsg)
+                if (voiceListening) { voiceListening = false; platform.toast(micUnavailableMsg) }
             }
         )
     }
 
-    // The listener asks for the microphone first where the platform needs it (Android's RECORD_AUDIO).
-    fun onMicClick() {
-        if (!speech.isAvailable()) {
+    fun toggleVoiceListening() {
+        if (!voiceControlEnabled) {
+            platform.toast("Голосовое управление отключено в настройках")
+        } else if (voiceListening) {
+            voiceListening = false
+            speech.stop()
+        } else if (!speech.isAvailable()) {
             platform.toast(micUnavailableMsg)
-            return
+        } else {
+            voiceListening = true
+            listenContinuously()
         }
-        listen()
     }
 
-    DisposableEffect(Unit) { onDispose { speech.stop() } }
+    LaunchedEffect(voiceControlEnabled) {
+        if (voiceControlEnabled && speech.isAvailable()) {
+            voiceListening = true
+            listenContinuously()
+        } else {
+            voiceListening = false
+            speech.stop()
+        }
+    }
+    DisposableEffect(Unit) { onDispose { voiceListening = false; speech.stop() } }
 
     Scaffold(
         contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
@@ -319,8 +315,8 @@ fun DjScreen(
                         label = { Text(stringResource(Res.string.dj_request_hint)) },
                         modifier = Modifier.fillMaxWidth(),
                         trailingIcon = {
-                            IconButton(onClick = { onMicClick() }) {
-                                Icon(Icons.Default.Mic, contentDescription = stringResource(Res.string.dj_mic), tint = green)
+                            IconButton(onClick = { toggleVoiceListening() }) {
+                                Icon(Icons.Default.Mic, contentDescription = if (voiceListening) "Выключить голосовое управление" else "Включить голосовое управление", tint = if (voiceListening) green else Color.Gray)
                             }
                         },
                         colors = TextFieldDefaults.colors(
@@ -332,6 +328,21 @@ fun DjScreen(
                             focusedIndicatorColor = green
                         )
                     )
+                    Spacer(Modifier.height(10.dp))
+                    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF14261A)), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(12.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Mic, contentDescription = null, tint = if (voiceListening) green else Color.Gray, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(if (voiceListening) "Голосовой помощник активен" else "Голосовой помощник выключен", color = if (voiceListening) green else Color.LightGray, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                Spacer(Modifier.weight(1f))
+                                TextButton(onClick = { toggleVoiceListening() }, enabled = voiceControlEnabled) { Text(if (voiceListening) "Выключить" else "Включить", color = green, fontSize = 12.sp) }
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Text("Команды: «включи музыку», «пауза», «следующий трек», «предыдущий трек», «запусти диджея», «выключи диджея», «смени настроение».", color = Color.LightGray, fontSize = 12.sp)
+                            Text("Можно также попросить подобрать музыку: «подбери энергичный рок для тренировки».", color = Color.Gray, fontSize = 12.sp)
+                        }
+                    }
                     Spacer(Modifier.height(10.dp))
                     // One tap instead of typing (4.7). The request sent is the English keyword the
                     // heuristic knows whatever the UI language; the label is translated.
