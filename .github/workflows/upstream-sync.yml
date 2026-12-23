@@ -1,0 +1,97 @@
+name: upstream-sync
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 5 * * 1"
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: upstream-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout localized fork
+        uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Merge official upstream without overwriting local changes
+        id: merge
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream https://github.com/PabloSoage/Rustify.git
+          git fetch upstream --prune
+          git fetch origin main
+          git checkout -B automation/upstream-sync origin/main
+
+          upstream_ref="$(git symbolic-ref --short refs/remotes/upstream/HEAD 2>/dev/null || true)"
+          if [ -z "$upstream_ref" ]; then
+            if git show-ref --verify --quiet refs/remotes/upstream/main; then
+              upstream_ref="upstream/main"
+            else
+              echo "::error::Could not determine official upstream default branch"
+              exit 1
+            fi
+          fi
+          echo "Official source: $upstream_ref"
+
+          if git merge-base --is-ancestor "$upstream_ref" HEAD; then
+            echo "Upstream is already included."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if git merge --no-edit --no-ff "$upstream_ref"; then
+            if git diff --quiet origin/main...HEAD; then
+              echo "No upstream changes to propose."
+              echo "changed=false" >> "$GITHUB_OUTPUT"
+            else
+              echo "changed=true" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            echo "::error::Upstream sync has conflicts. Local changes were NOT overwritten."
+            git diff --name-only --diff-filter=U | tee "$RUNNER_TEMP/upstream-conflicts.txt"
+            {
+              echo "### Upstream sync needs manual conflict resolution"
+              echo
+              echo "The merge from `PabloSoage/Rustify` conflicted. No branch was pushed and no local changes were overwritten."
+              echo
+              echo 'Conflicting paths:'
+              sed 's/^/- /' "$RUNNER_TEMP/upstream-conflicts.txt"
+            } >> "$GITHUB_STEP_SUMMARY"
+            git merge --abort
+            exit 1
+          fi
+
+      - name: Push sync branch
+        if: steps.merge.outputs.changed == 'true'
+        run: git push --force-with-lease origin HEAD:refs/heads/automation/upstream-sync
+
+      - name: Open or update review pull request
+        if: steps.merge.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if gh pr view automation/upstream-sync --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh pr edit automation/upstream-sync --repo "$GITHUB_REPOSITORY" \
+              --title "chore: sync official Rustify upstream" \
+              --body "Updates this fork from [PabloSoage/Rustify](https://github.com/PabloSoage/Rustify). The merge preserves non-conflicting local changes. Review the diff and resolve any semantic issues before merging."
+          else
+            gh pr create --repo "$GITHUB_REPOSITORY" \
+              --base main --head automation/upstream-sync \
+              --title "chore: sync official Rustify upstream" \
+              --body "Updates this fork from [PabloSoage/Rustify](https://github.com/PabloSoage/Rustify). The merge preserves non-conflicting local changes. Review the diff and resolve any semantic issues before merging."
+          fi
