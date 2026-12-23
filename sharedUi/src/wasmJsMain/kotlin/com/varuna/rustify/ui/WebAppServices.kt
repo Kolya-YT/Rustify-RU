@@ -15,7 +15,7 @@ import com.varuna.rustify.dj.DjListener
 import com.varuna.rustify.dj.DjProvider
 import com.varuna.rustify.dj.DjVoiceOutput
 import com.varuna.rustify.dj.HeuristicDjProvider
-import com.varuna.rustify.dj.WebDjVoice
+import com.varuna.rustify.dj.WebDjVoice\nimport com.varuna.rustify.dj.WebDjListener
 import com.varuna.rustify.jam.JamSession
 import com.varuna.rustify.platform.ServerKeyValueStore
 import com.varuna.rustify.player.AudioSettings
