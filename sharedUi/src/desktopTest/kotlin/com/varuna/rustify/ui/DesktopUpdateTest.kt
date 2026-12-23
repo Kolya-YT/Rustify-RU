@@ -28,6 +28,13 @@ class DesktopUpdateTest {
     )
 
     @Test
+    fun updateChecksUseTheForkReleaseRepository() {
+        assertEquals("Kolya-YT", DesktopUpdate.OWNER)
+        assertEquals("Rustify-RU", DesktopUpdate.REPO)
+        assertEquals("https://github.com/Kolya-YT/Rustify-RU/releases/latest", DesktopUpdate.RELEASES_PAGE)
+    }
+
+    @Test
     fun versionsAreNumbersWhateverTheTagAddsToThem() {
         assertEquals(listOf(5, 0, 0), DesktopUpdate.parseVersion("v5.0.0b"))
         assertEquals(listOf(2, 11, 4), DesktopUpdate.parseVersion("v2.11.4-beta"))
