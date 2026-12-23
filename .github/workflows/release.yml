@@ -368,8 +368,7 @@ jobs:
           path: release-out/*
           if-no-files-found: error
 
-  # Whatever was built, in a draft release for the tag. A platform that failed is simply missing
-  # from it, which the draft's file list makes obvious before anyone publishes.
+  # Publish only a complete, verified release. A failed platform build prevents publication.
   release:
     needs: [prepare, desktop, server, android]
     env:
@@ -421,7 +420,7 @@ jobs:
           require_file "rustify-server-*-linux-armv7.tar.gz"
           echo "Verified complete release payload:"
           find out -maxdepth 1 -type f -printf '%f\\n' | sort
-      - name: Draft release
+      - name: Publish GitHub Release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -429,7 +428,10 @@ jobs:
           set -euo pipefail
           if gh release view "$TAG" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             gh release upload "$TAG" out/* --clobber -R "$GITHUB_REPOSITORY"
+            gh release edit "$TAG" --draft=false --latest -R "$GITHUB_REPOSITORY" \
+              --title "Rustify $TAG" \
+              --notes "All required platform builds and APK signature checks passed."
           else
-            gh release create "$TAG" out/* --draft --verify-tag --title "Rustify $TAG" -R "$GITHUB_REPOSITORY" \
-              --notes "Draft made by the release workflow. All required platform artifacts were verified before creation."
+            gh release create "$TAG" out/* --verify-tag --title "Rustify $TAG" -R "$GITHUB_REPOSITORY" \
+              --notes "All required platform builds and APK signature checks passed."
           fi
