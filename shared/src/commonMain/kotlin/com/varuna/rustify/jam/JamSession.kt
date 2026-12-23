@@ -172,13 +172,11 @@ class JamSession(
         jobs.forEach { it.cancel() }
         jobs.clear()
         player.intercept = null
-        try {
-            if (inRoom) core.leave()
-        } catch (failure: Throwable) {
-            Log.w(TAG, "could not leave Jam cleanly", failure)
-        } finally {
-            _ui.value = Ui()
-        }
+        val leaveFailure = if (inRoom) {
+            runCatching { core.leave() }.exceptionOrNull()
+        } else null
+        _ui.value = Ui(error = leaveFailure?.let { "Could not notify the room that you left: ${it.message ?: "connection error"}" })
+        leaveFailure?.let { Log.w(TAG, "could not leave Jam cleanly", it) }
     }
 
     fun kick(id: String) {
