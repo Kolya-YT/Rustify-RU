@@ -102,7 +102,7 @@ fun JamSection(jam: JamSession) {
                 ui.participants.forEach { p ->
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            if (p.host) stringResource(Res.string.jam_host, p.name) else p.name,
+                            if (p.host) stringResource(Res.string.jam_host_participant, p.name) else p.name,
                             modifier = Modifier.weight(1f),
                         )
                         if (ui.role == JamSession.Role.HOST && !p.host) {
