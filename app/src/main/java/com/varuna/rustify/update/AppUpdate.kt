@@ -66,15 +66,19 @@ object AppUpdate {
      * Orderable key for a version string, so releases sort by number rather than alphabetically
      * ("2.12.9" sorts *above* "2.12.10" as text). Unparseable versions sort last.
      */
+    private fun buildNumber(s: String): Int =
+        Regex("(?:^|[-+])build[._-]?(\\d+)", RegexOption.IGNORE_CASE)
+            .find(s)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+
     private fun versionKey(s: String): Long {
         val v = parseVersion(s)
         if (v.isEmpty()) return -1L
-        return v.getOrElse(0) { 0 } * 1_000_000L +
-            v.getOrElse(1) { 0 } * 1_000L +
-            v.getOrElse(2) { 0 }
+        return v.getOrElse(0) { 0 } * 1_000_000_000L +
+            v.getOrElse(1) { 0 } * 1_000_000L +
+            v.getOrElse(2) { 0 } * 1_000L + buildNumber(s)
     }
 
-    /** True when [latest] is strictly greater than [current] component-by-component. */
+    /** Compare semantic version and Rustify build suffix (v5.8.3b-build.17). */
     fun isNewer(latest: String, current: String): Boolean {
         val a = parseVersion(latest)
         val b = parseVersion(current)
@@ -84,7 +88,7 @@ object AppUpdate {
             val y = b.getOrElse(i) { 0 }
             if (x != y) return x > y
         }
-        return false
+        return buildNumber(latest) > buildNumber(current)
     }
 
     private fun installedVersion(context: Context): String =
