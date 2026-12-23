@@ -411,7 +411,7 @@ object DesktopUpdate {
         require(isSafeAssetName(fileName)) { "Invalid update asset name" }
         val matches = manifest.lineSequence().mapNotNull { line ->
             val match = Regex("^([a-fA-F0-9]{64})[ *](.+?)\\s*$").matchEntire(line) ?: return@mapNotNull null
-            val listedName = match.groupValues[2].trimStart().removePrefix("./")
+            val listedName = match.groupValues[2].trimStart().removePrefix("*").removePrefix("./")
             if (listedName == fileName) match.groupValues[1].lowercase() else null
         }.toList()
         require(matches.size == 1) { "Checksum for $fileName is missing or duplicated" }
