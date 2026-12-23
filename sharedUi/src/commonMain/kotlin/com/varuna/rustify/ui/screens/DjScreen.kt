@@ -62,6 +62,7 @@ import com.varuna.rustify.dj.DjMode
 import com.varuna.rustify.dj.DjSettings
 import com.varuna.rustify.dj.DjVoiceCommand
 import com.varuna.rustify.dj.DjVoiceCommands
+import com.varuna.rustify.dj.DjPhrases
 import com.varuna.rustify.player.LocalPlayer
 import com.varuna.rustify.ui.LocalAppPlatform
 import com.varuna.rustify.ui.LocalAppServices
@@ -172,23 +173,35 @@ fun DjScreen(
                 when (val command = DjVoiceCommands.parse(phrase)) {
                     DjVoiceCommand.Play -> {
                         player.play()
-                        services.djVoice.speak("Продолжаю воспроизведение.")
+                        services.djVoice.speak(DjPhrases.commandResponse(voiceLang, "play"))
                     }
                     DjVoiceCommand.Pause -> {
                         player.pause()
-                        services.djVoice.speak("Поставил на паузу.")
+                        services.djVoice.speak(DjPhrases.commandResponse(voiceLang, "pause"))
                     }
                     DjVoiceCommand.Next -> {
                         if (DjAutoController.isActive) DjAutoController.next() else player.skipToNext()
-                        services.djVoice.speak("Переключаю следующий трек.")
+                        services.djVoice.speak(DjPhrases.commandResponse(voiceLang, "next"))
                     }
                     DjVoiceCommand.Previous -> {
                         player.skipToPrevious()
-                        services.djVoice.speak("Возвращаю предыдущий трек.")
+                        services.djVoice.speak(DjPhrases.commandResponse(voiceLang, "previous"))
                     }
                     DjVoiceCommand.StopDj -> {
                         DjAutoController.stop()
-                        services.djVoice.speak("Автоматический диджей остановлен.")
+                        services.djVoice.speak(DjPhrases.commandResponse(voiceLang, "stopped"))
+                    }
+                    DjVoiceCommand.StartDj -> {
+                        DjAutoController.start(platform, player, services.djVoice, spotifyRepo, favoritesProvider)
+                        services.djVoice.speak(DjPhrases.commandResponse(voiceLang, "started"))
+                    }
+                    DjVoiceCommand.ChangeMood -> {
+                        if (DjAutoController.isActive) {
+                            DjAutoController.next()
+                            services.djVoice.speak(DjPhrases.commandResponse(voiceLang, "mood"))
+                        } else {
+                            services.djVoice.speak(DjPhrases.commandResponse(voiceLang, "not_active"))
+                        }
                     }
                     is DjVoiceCommand.Recommendation -> {
                         request = command.request

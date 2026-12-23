@@ -16,6 +16,7 @@ import com.varuna.rustify.dj.DjProvider
 import com.varuna.rustify.dj.DjVoiceOutput
 import com.varuna.rustify.dj.HeuristicDjProvider
 import com.varuna.rustify.dj.WebDjVoice
+import com.varuna.rustify.dj.WebDjListener
 import com.varuna.rustify.jam.JamSession
 import com.varuna.rustify.platform.ServerKeyValueStore
 import com.varuna.rustify.player.AudioSettings
@@ -53,7 +54,8 @@ class WebAppServices(
     onVoice: (speaking: Boolean) -> Unit,
 ) : AppServices {
     override fun can(feature: AppServices.Feature): Boolean = when (feature) {
-        AppServices.Feature.DJ, AppServices.Feature.DJ_VOICE, AppServices.Feature.TRANSLATION, AppServices.Feature.VIDEO -> true
+        AppServices.Feature.DJ, AppServices.Feature.TRANSLATION, AppServices.Feature.VIDEO -> true
+        AppServices.Feature.DJ_VOICE -> djListener.isAvailable()
         AppServices.Feature.DOWNLOADS -> serverDownloads
         else -> false
     }
@@ -140,13 +142,14 @@ class WebAppServices(
     override fun djNext() = DjAutoController.next()
 
     override val djVoice: DjVoiceOutput = WebDjVoice(platform, onVoice)
+    private val djListener = WebDjListener()
 
     override fun localDjProvider(): DjProvider = HeuristicDjProvider()
 
     override suspend fun warmUpLocalDj() = Unit
 
     @Composable
-    override fun rememberDjListener(): DjListener = NoMicrophone
+    override fun rememberDjListener(): DjListener = djListener
 
     @Composable
     override fun LocalDjSettings() {
