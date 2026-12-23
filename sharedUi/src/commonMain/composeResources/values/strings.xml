@@ -1040,4 +1040,7 @@
     <string name="jam_leaving">Leaving room…</string>
     <string name="jam_host_participant">%1$s · host</string>
     <string name="jam_error">Room error: %1$s</string>
+    <string name="dj_voice_help_title">Voice control</string>
+    <string name="dj_voice_help_body">Tap the microphone in the request field and say one command. Tap it again for the next command.</string>
+    <string name="dj_voice_help_examples">“Play music” · “Pause” · “Next track” · “Previous track” · “Start DJ” · “Stop DJ” · “Change mood” · “Find some chill music”</string>
 </resources>

@@ -265,6 +265,25 @@ fun DjScreen(
             Spacer(Modifier.height(10.dp))
             Text(stringResource(Res.string.dj_subtitle), color = Color.Gray, fontSize = 13.sp)
 
+            Spacer(Modifier.height(10.dp))
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF1E1E1E)),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(Modifier.padding(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Mic, contentDescription = null, tint = green, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(Res.string.dj_voice_help_title), color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    }
+                    Spacer(Modifier.height(5.dp))
+                    Text(stringResource(Res.string.dj_voice_help_body), color = Color.Gray, fontSize = 12.sp)
+                    Spacer(Modifier.height(5.dp))
+                    Text(stringResource(Res.string.dj_voice_help_examples), color = Color.White, fontSize = 12.sp)
+                }
+            }
+
             Spacer(Modifier.height(16.dp))
             // ── Card: ask the DJ (request + mic + actions) ────────────────────────────────────
             Card(

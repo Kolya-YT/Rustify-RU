@@ -1033,4 +1033,7 @@
     <string name="ytm_home_load_failed">YouTube Music no ha respondido. Comprueba la conexión y vuelve a intentarlo.</string>
     <string name="ytm_home_back">Volver al inicio</string>
     <string name="ytm_home_refresh">Actualizar</string>
+    <string name="dj_voice_help_title">Control por voz</string>
+    <string name="dj_voice_help_body">Pulsa el micrófono del campo de solicitud y di un comando. Vuelve a pulsarlo para el siguiente.</string>
+    <string name="dj_voice_help_examples">«Pon música» · «Pausa» · «Siguiente canción» · «Canción anterior» · «Inicia el DJ» · «Detén el DJ» · «Cambia el ambiente» · «Busca música tranquila»</string>
 </resources>
