@@ -85,7 +85,10 @@ object DjSettings {
         "fr-FR-DeniseNeural" to "Denise · FR",
         "de-DE-KatjaNeural" to "Katja · DE",
         "it-IT-ElsaNeural" to "Elsa · IT",
-        "pt-BR-FranciscaNeural" to "Francisca · PT-BR"
+        "pt-BR-FranciscaNeural" to "Francisca · PT-BR",
+        "ru-RU-SvetlanaNeural" to "Светлана · RU-RU",
+        "ru-RU-DmitryNeural" to "Дмитрий · RU-RU",
+        "ru-RU-DariyaNeural" to "Дарья · RU-RU"
     )
     const val EDGE_DEFAULT_VOICE = "en-US-EmmaMultilingualNeural"
 

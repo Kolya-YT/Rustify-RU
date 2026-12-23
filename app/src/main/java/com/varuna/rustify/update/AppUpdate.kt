@@ -13,6 +13,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
 /**
@@ -43,7 +44,8 @@ object AppUpdate {
         val htmlUrl: String,        // release page (fallback / "open in browser")
         val apkUrl: String?,        // browser_download_url of the ABI-matched APK (null → no direct install)
         val apkName: String?,       // asset file name (used for the cached file)
-        val apkSize: Long           // bytes (0 if unknown)
+        val apkSize: Long,          // bytes (0 if unknown)
+        val checksumUrl: String?    // SHA256SUMS asset from the same release
     )
 
     private val client by lazy {
@@ -178,6 +180,7 @@ object AppUpdate {
         val assets = ArrayList<JSONObject>()
         if (assetsArr != null) for (i in 0 until assetsArr.length()) assets.add(assetsArr.getJSONObject(i))
         val apk = matchApkAsset(assets)
+        val checksumManifest = assets.firstOrNull { it.optString("name").equals("SHA256SUMS", ignoreCase = true) }
 
         UpdateInfo(
             tag = tag,
@@ -187,7 +190,8 @@ object AppUpdate {
             htmlUrl = latest.optString("html_url").ifBlank { RELEASES_PAGE },
             apkUrl = apk?.optString("browser_download_url")?.takeIf { it.isNotBlank() },
             apkName = apk?.optString("name")?.takeIf { it.isNotBlank() },
-            apkSize = apk?.optLong("size") ?: 0L
+            apkSize = apk?.optLong("size") ?: 0L,
+            checksumUrl = checksumManifest?.optString("browser_download_url")?.takeIf { it.isNotBlank() }
         )
     }
 
@@ -195,36 +199,126 @@ object AppUpdate {
      * Download the release APK into `cacheDir/updates/`, reporting progress in [0f, 1f] via
      * [onProgress] (best-effort; unknown length reports -1f). Returns the downloaded file.
      */
+    /** Parse one GNU sha256sum entry, requiring one exact, safe basename match. */
+    internal fun expectedSha256(manifest: String, fileName: String): String {
+        require(fileName.isNotBlank() && File(fileName).name == fileName) { "Invalid update asset name" }
+        val matches = manifest.lineSequence().mapNotNull { line ->
+            val match = Regex("^([a-fA-F0-9]{64})[ *](.+?)\\s*$").matchEntire(line) ?: return@mapNotNull null
+            val listedName = match.groupValues[2].trimStart().removePrefix("./")
+            if (listedName == fileName) match.groupValues[1].lowercase() else null
+        }.toList()
+        require(matches.size == 1) { "Checksum for $fileName is missing or duplicated" }
+        return matches.single()
+    }
+
+    private fun isTrustedDownloadUrl(value: String): Boolean = runCatching {
+        val uri = java.net.URI(value)
+        uri.scheme == "https" && uri.host?.lowercase() in setOf(
+            "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"
+        )
+    }.getOrDefault(false)
+
+    private const val MAX_MANIFEST_BYTES = 2L * 1024L * 1024L
+    private fun getText(url: String): String {
+        val request = Request.Builder().url(url).header("User-Agent", "Rustify-Updater").build()
+        client.newCall(request).execute().use { response ->
+            require(isTrustedDownloadUrl(response.request.url.toString())) { "Untrusted redirected checksum URL" }
+            if (!response.isSuccessful) error("Checksum manifest HTTP ${response.code}")
+            val bytes = response.body.byteStream().use { input ->
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(8 * 1024)
+                var total = 0
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    require(total <= MAX_MANIFEST_BYTES) { "Checksum manifest is too large" }
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray()
+            }
+            return bytes.toString(Charsets.UTF_8)
+        }
+    }
+
+    internal fun commitVerifiedApk(temporary: File, verified: File) {
+        require(temporary.parentFile == verified.parentFile) { "APK files must share a directory" }
+        val directory = verified.parentFile ?: error("APK target has no parent directory")
+        val backup = if (verified.exists()) File.createTempFile("rustify-apk-previous-", ".bak", directory) else null
+        if (backup != null && (!backup.delete() || !verified.renameTo(backup))) {
+            error("Cannot preserve previous verified APK")
+        }
+        if (!temporary.renameTo(verified)) {
+            if (backup != null && !backup.renameTo(verified)) {
+                error("Could not finalize APK and could not restore previous verified APK: " + backup.absolutePath)
+            }
+            error("Could not finalize verified APK")
+        }
+        backup?.delete()
+    }
+
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().buffered().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    /** Download to a temporary file; only return it after SHA-256 verification succeeds. */
     suspend fun download(context: Context, info: UpdateInfo, onProgress: (Float) -> Unit): File =
         withContext(Dispatchers.IO) {
             val url = info.apkUrl ?: error("No APK asset for this device")
+            require(isTrustedDownloadUrl(url)) { "Untrusted APK download URL" }
+            val name = info.apkName ?: error("APK asset has no file name")
+            require(name.endsWith(".apk", ignoreCase = true) && File(name).name == name) { "Invalid APK asset name" }
+            val manifestUrl = info.checksumUrl ?: error("This release has no SHA256SUMS manifest")
+            require(isTrustedDownloadUrl(manifestUrl)) { "Untrusted checksum manifest URL" }
             val dir = File(context.cacheDir, "updates").apply { mkdirs() }
-            // Clear stale downloads so cacheDir doesn't accumulate old APKs.
-            dir.listFiles()?.forEach { runCatching { it.delete() } }
-            val out = File(dir, info.apkName ?: "rustify-update.apk")
-
-            val req = Request.Builder().url(url).header("User-Agent", "Rustify-Updater").build()
-            client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) error("Download HTTP ${resp.code}")
-                val body = resp.body
-                val total = body.contentLength().takeIf { it > 0 } ?: info.apkSize.takeIf { it > 0 } ?: -1L
-                body.byteStream().use { input ->
-                    out.outputStream().use { output ->
-                        val buf = ByteArray(64 * 1024)
-                        var read: Int
-                        var done = 0L
-                        while (input.read(buf).also { read = it } != -1) {
-                            output.write(buf, 0, read)
-                            done += read
-                            if (total > 0) onProgress((done.toFloat() / total).coerceIn(0f, 1f))
-                            else onProgress(-1f)
+            require(dir.isDirectory) { "Cannot create update cache" }
+            // Keep any previously verified APK until its replacement passes checksum verification.
+            val temporary = File.createTempFile("rustify-apk-", ".part", dir)
+            val verified = File(dir, name)
+            try {
+                val expected = expectedSha256(getText(manifestUrl), name)
+                val request = Request.Builder().url(url).header("User-Agent", "Rustify-Updater").build()
+                client.newCall(request).execute().use { response ->
+                    require(isTrustedDownloadUrl(response.request.url.toString())) { "Untrusted redirected APK URL" }
+                    if (!response.isSuccessful) error("Download HTTP ${response.code}")
+                    val body = response.body
+                    val total = body.contentLength().takeIf { it > 0 } ?: info.apkSize.takeIf { it > 0 } ?: -1L
+                    require(total <= MAX_APK_BYTES || total < 0) { "APK exceeds the maximum allowed size" }
+                    body.byteStream().use { input ->
+                        temporary.outputStream().buffered().use { output ->
+                            val buffer = ByteArray(64 * 1024)
+                            var downloaded = 0L
+                            while (true) {
+                                val count = input.read(buffer)
+                                if (count < 0) break
+                                downloaded += count
+                                require(downloaded <= MAX_APK_BYTES) { "APK exceeds the maximum allowed size" }
+                                output.write(buffer, 0, count)
+                                if (total > 0) onProgress((downloaded.toFloat() / total).coerceIn(0f, 1f)) else onProgress(-1f)
+                            }
                         }
                     }
                 }
+                require(sha256(temporary) == expected) { "APK SHA-256 verification failed" }
+                commitVerifiedApk(temporary, verified)
+                verified
+            } catch (error: Exception) {
+                temporary.delete()
+                // A failed download or checksum must never remove a previously verified APK.
+                throw error
             }
-            out
         }
 
+    private const val MAX_APK_BYTES = 1024L * 1024L * 1024L
     /** An app able to handle a package-archive VIEW intent (system installer, Install With Options, SAI…). */
     data class Installer(val label: String, val packageName: String, val activityName: String)
 

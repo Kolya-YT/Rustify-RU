@@ -72,7 +72,7 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "Release tag: $tag"
   # Windows: .msi, setup .exe, portable .zip. Linux: .deb, .rpm, .AppImage, portable .tar.gz.
-  # Windows and Linux packages are built on their native runners.
+  # Windows, Linux and macOS packages are built on their native runners.
   desktop:
     needs: prepare
     env:
@@ -84,6 +84,7 @@ jobs:
           - { os: ubuntu-latest, name: linux-x86_64 }
           - { os: ubuntu-24.04-arm, name: linux-aarch64 }
           - { os: windows-latest, name: windows-x86_64 }
+          - { os: macos-15, name: macos-arm64 }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
@@ -125,6 +126,9 @@ jobs:
               # The marker that keeps settings and data in the folder itself (AppDirs.portable).
               touch "$bin/app/Rustify/portable"
               (cd "$bin/app" && 7z a -tzip "../../../../../../$out/Rustify-$ver-$name-portable.zip" Rustify > /dev/null)
+              ;;
+            macos-*)
+              cp "$bin"/dmg/*.dmg "$out/Rustify-$ver-$name.dmg"
               ;;
             linux-*)
               cp "$bin"/deb/*.deb "$out/rustify-$ver-$name.deb"
@@ -406,6 +410,7 @@ jobs:
           require_file "*-windows-x86_64.msi"
           require_file "*-windows-x86_64-setup.exe"
           require_file "*-windows-x86_64-portable.zip"
+          require_file "*-macos-arm64.dmg"
           require_file "*-linux-x86_64.deb"
           require_file "*-linux-x86_64.rpm"
           require_file "*-linux-x86_64.AppImage"
@@ -420,6 +425,9 @@ jobs:
           require_file "rustify-server-*-linux-armv7.tar.gz"
           echo "Verified complete release payload:"
           find out -maxdepth 1 -type f -printf '%f\\n' | sort
+          # The desktop updater verifies the exact downloaded package before it can be installed.
+          # Generate this only after every required platform artifact has passed the checks above.
+          (cd out && sha256sum -- *.apk *.msi *.exe *.zip *.deb *.rpm *.AppImage *.tar.gz *.dmg > SHA256SUMS)
       - name: Publish GitHub Release
         shell: bash
         env:

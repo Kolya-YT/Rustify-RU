@@ -14,8 +14,8 @@ import org.json.JSONObject
 /**
  * The phone's update check (`app/.../update/AppUpdate.kt`) for the desktop: the same two GitHub
  * endpoints, merged for the same reason, and the same numeric comparison. What differs is the end:
- * no download and no install — the release page opens in the browser, and the dialog names the
- * package for this computer, by the names the release workflow gives them
+ * a verified package can be staged in the app cache; installation remains a separate,
+ * platform-specific operation. The dialog also links to the release page.
  * (`Rustify-<version>-<os>-<arch>.msi`, `rustify-<version>-linux-x86_64.deb`, …).
  *
  * A release counts only if it carries a package for this computer: the APKs are often published on
@@ -35,7 +35,10 @@ object DesktopUpdate {
         val body: String,
         val htmlUrl: String,
         val assets: List<String>,
+        val assetDetails: List<ReleaseAsset> = emptyList(),
     )
+
+    data class ReleaseAsset(val name: String, val downloadUrl: String, val size: Long, val digest: String? = null)
 
     /** A newer release with a package for this computer. */
     data class UpdateInfo(
@@ -46,6 +49,10 @@ object DesktopUpdate {
         val htmlUrl: String,
         /** The file to download from the page, for this system and architecture. */
         val asset: String?,
+        val downloadUrl: String? = null,
+        val assetSize: Long = 0L,
+        val checksumUrl: String? = null,
+        val checksumDigest: String? = null,
     )
 
     private val client by lazy {
@@ -77,7 +84,9 @@ object DesktopUpdate {
             .build()
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) error("GitHub HTTP ${response.code}")
-            return response.body.string()
+            val bytes = response.body.byteStream().use { it.readNBytes((MAX_MANIFEST_BYTES + 1).toInt()) }
+            require(bytes.size <= MAX_MANIFEST_BYTES) { "Checksum manifest is too large" }
+            return bytes.toString(Charsets.UTF_8)
         }
     }
 
@@ -92,6 +101,12 @@ object DesktopUpdate {
             htmlUrl = json.optString("html_url").ifBlank { RELEASES_PAGE },
             assets = if (assets == null) emptyList() else (0 until assets.length()).mapNotNull {
                 assets.optJSONObject(it)?.optString("name")?.takeIf { name -> name.isNotBlank() }
+            },
+            assetDetails = if (assets == null) emptyList() else (0 until assets.length()).mapNotNull { index ->
+                val item = assets.optJSONObject(index) ?: return@mapNotNull null
+                val name = item.optString("name").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val url = item.optString("browser_download_url").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                ReleaseAsset(name, url, item.optLong("size"), normalizeDigest(item.optString("digest").takeIf { it.isNotBlank() }))
             },
         )
     }
@@ -114,6 +129,16 @@ object DesktopUpdate {
             }.trim(),
             htmlUrl = latest.htmlUrl,
             asset = platform?.let { packageFor(latest.assets, it, preference) },
+            downloadUrl = platform?.let { packageFor(latest.assets, it, preference) }?.let { name ->
+                latest.assetDetails.firstOrNull { it.name == name }?.downloadUrl
+            },
+            assetSize = platform?.let { packageFor(latest.assets, it, preference) }?.let { name ->
+                latest.assetDetails.firstOrNull { it.name == name }?.size
+            } ?: 0L,
+            checksumUrl = latest.assetDetails.firstOrNull { it.name.equals("SHA256SUMS", true) }?.downloadUrl,
+            checksumDigest = platform?.let { packageFor(latest.assets, it, preference) }?.let { name ->
+                latest.assetDetails.firstOrNull { it.name == name }?.digest
+            },
         )
     }
 
@@ -177,6 +202,228 @@ object DesktopUpdate {
         if (a.isEmpty() || b.isEmpty()) return false
         for (i in 0 until 3) if (a[i] != b[i]) return a[i] > b[i]
         return false
+    }
+
+    /**
+     * Download a desktop package into a staging directory and return it only after SHA-256
+     * verification. Installation is deliberately separate and remains OS/package-manager specific.
+     */
+    suspend fun downloadVerified(
+        info: UpdateInfo,
+        directory: File,
+        onProgress: (Float) -> Unit = {},
+    ): File = withContext(Dispatchers.IO) {
+        val name = info.asset ?: error("No desktop package selected")
+        require(isSafeAssetName(name)) { "Invalid update asset name" }
+        val url = info.downloadUrl ?: error("Release asset has no download URL")
+        require(isTrustedDownloadUrl(url)) { "Untrusted release download URL" }
+        val expected = info.checksumDigest ?: run {
+            val manifestUrl = info.checksumUrl ?: error("Release has no checksum manifest")
+            require(isTrustedDownloadUrl(manifestUrl)) { "Untrusted checksum manifest URL" }
+            expectedSha256(getText(manifestUrl), name)
+        }
+        require(expected.matches(Regex("[a-f0-9]{64}"))) { "Invalid expected SHA-256" }
+        require(directory.exists() || directory.mkdirs()) { "Cannot create update staging directory" }
+        require(directory.isDirectory) { "Update staging path is not a directory" }
+        val temporary = File.createTempFile("rustify-update-", ".part", directory)
+        val target = File(directory, name)
+        try {
+            val request = Request.Builder().url(url).header("User-Agent", "Rustify-Updater").build()
+            client.newCall(request).execute().use { response ->
+                require(isTrustedDownloadUrl(response.request.url.toString())) { "Untrusted redirected download URL" }
+                if (!response.isSuccessful) error("Download HTTP ${response.code}")
+                val body = response.body
+                val total = body.contentLength().takeIf { it > 0 } ?: info.assetSize.takeIf { it > 0 } ?: -1L
+                require(total <= MAX_DESKTOP_PACKAGE_BYTES || total < 0) { "Package exceeds maximum allowed size" }
+                body.byteStream().use { input ->
+                    temporary.outputStream().buffered().use { output ->
+                        val buffer = ByteArray(128 * 1024)
+                        var downloaded = 0L
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            downloaded += count
+                            require(downloaded <= MAX_DESKTOP_PACKAGE_BYTES) { "Package exceeds maximum allowed size" }
+                            output.write(buffer, 0, count)
+                            if (total > 0) onProgress((downloaded.toFloat() / total).coerceIn(0f, 1f)) else onProgress(-1f)
+                        }
+                    }
+                }
+            }
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+            temporary.inputStream().buffered().use { input ->
+                val buffer = ByteArray(128 * 1024)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    digest.update(buffer, 0, count)
+                }
+            }
+            val actual = digest.digest().joinToString("") { "%02x".format(it) }
+            require(actual == expected) { "Downloaded package SHA-256 verification failed" }
+            commitVerifiedFile(temporary, target)
+            target
+        } catch (error: Exception) {
+            temporary.delete()
+            // Never delete target here: it may be a valid package from an earlier successful run.
+            throw error
+        }
+    }
+
+    /**
+     * Prepare an AppImage replacement helper. The helper waits for this process to exit,
+     * atomically swaps the verified image, starts the new image, and restores the backup if
+     * the new process does not stay alive. The user must explicitly quit Rustify afterwards.
+     */
+    fun scheduleAppImageUpdate(verifiedPackage: File, helperDirectory: File = File(AppDirs.cache, "updates")): File {
+        require(verifiedPackage.isFile && verifiedPackage.extension.equals("AppImage", ignoreCase = true)) { "A verified AppImage package is required" }
+        val runningImage = System.getenv("APPIMAGE")?.takeIf { it.isNotBlank() }?.let(::File)
+            ?: error("Rustify was not started from an AppImage")
+        require(runningImage.isFile) { "The running AppImage could not be found" }
+        require(runningImage.canonicalFile != verifiedPackage.canonicalFile) { "Update package must differ from the running image" }
+        require(runningImage.parentFile?.canWrite() == true) { "The AppImage location is not writable by this user" }
+        require(helperDirectory.mkdirs() || helperDirectory.isDirectory) { "Cannot create updater helper directory" }
+        val staged = File(helperDirectory, "rustify-next-${System.currentTimeMillis()}.AppImage")
+        verifiedPackage.copyTo(staged, overwrite = false)
+        require(staged.setExecutable(true, true) || staged.canExecute()) { "Cannot mark staged AppImage executable" }
+        val helper = File(helperDirectory, "rustify-appimage-update-${System.currentTimeMillis()}.sh")
+        val script = """
+            #!/bin/sh
+            set -eu
+            pid="${'$'}1"
+            target="${'$'}2"
+            staged="${'$'}3"
+            backup="${'$'}target.rustify-backup"
+            replacement="${'$'}target.rustify-next"
+            attempt=0
+            while kill -0 "${'$'}pid" 2>/dev/null; do
+              attempt=${'$'}((attempt + 1))
+              [ "${'$'}attempt" -lt 600 ] || exit 20
+              sleep 1
+            done
+            rm -f "${'$'}backup" "${'$'}replacement"
+            cp -p "${'$'}target" "${'$'}backup"
+            cp "${'$'}staged" "${'$'}replacement"
+            chmod u+x "${'$'}replacement"
+            if ! mv -f "${'$'}replacement" "${'$'}target"; then
+              rm -f "${'$'}replacement"
+              exit 21
+            fi
+            "${'$'}target" >/dev/null 2>&1 &
+            new_pid=${'$'}!
+            sleep 3
+            if ! kill -0 "${'$'}new_pid" 2>/dev/null; then
+              mv -f "${'$'}backup" "${'$'}target"
+              chmod u+x "${'$'}target"
+              "${'$'}target" >/dev/null 2>&1 &
+              exit 22
+            fi
+            rm -f "${'$'}backup" "${'$'}staged" "${'$'}0"
+        """.trimIndent() + "\n"
+        helper.writeText(script)
+        require(helper.setExecutable(true, true) || helper.canExecute()) { "Cannot make updater helper executable" }
+        val process = ProcessBuilder("sh", helper.absolutePath, ProcessHandle.current().pid().toString(), runningImage.absolutePath, staged.absolutePath)
+            .redirectInput(ProcessBuilder.Redirect.from(File("/dev/null")))
+            .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+            .redirectError(ProcessBuilder.Redirect.DISCARD)
+            .start()
+        require(process.isAlive) { "Could not start AppImage update helper" }
+        return helper
+    }
+    internal fun canOpenSystemInstaller(fileName: String): Boolean =
+        fileName.substringAfterLast('.', "").lowercase() in setOf("msi", "exe", "deb", "rpm", "dmg")
+
+    /** Hand a verified native installer to the OS package handler without invoking a shell. */
+    fun openSystemInstaller(file: File) {
+        require(file.isFile) { "Verified update package does not exist" }
+        require(canOpenSystemInstaller(file.name)) {
+            "This package format must be installed manually from the download folder"
+        }
+        require(java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
+            "The system installer is not available"
+        }
+        java.awt.Desktop.getDesktop().open(file)
+    }
+    /** Open the staging directory in the system file manager; never execute the package. */
+    fun openDownloadFolder(file: File) {
+        require(file.isFile) { "Verified update package does not exist" }
+        val parent = file.parentFile ?: error("Update package has no parent directory")
+        require(parent.isDirectory) { "Update staging directory does not exist" }
+        require(java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
+            "The system file manager is not available"
+        }
+        java.awt.Desktop.getDesktop().open(parent)
+    }
+    /** Commit a verified temporary file without sacrificing a previous verified package. */
+    internal fun commitVerifiedFile(temporary: File, target: File) {
+        require(temporary.parentFile == target.parentFile) { "Update files must share a directory" }
+        val directory = target.parentFile ?: error("Update target has no parent directory")
+        val backup = if (target.exists()) File.createTempFile("rustify-update-previous-", ".bak", directory) else null
+        if (backup != null && (!backup.delete() || !target.renameTo(backup))) {
+            error("Cannot preserve previous staged package")
+        }
+        if (!temporary.renameTo(target)) {
+            if (backup != null && !backup.renameTo(target)) {
+                error("Cannot finalize package and cannot restore previous verified package: ${backup.absolutePath}")
+            }
+            error("Cannot finalize verified package")
+        }
+        backup?.delete()
+    }
+
+    private fun isSafeAssetName(value: String): Boolean =
+        value.isNotBlank() && value != "." && value != ".." && value.matches(Regex("[A-Za-z0-9._+-]+"))
+
+    private fun isTrustedDownloadUrl(value: String): Boolean = runCatching {
+        val uri = java.net.URI(value)
+        uri.scheme == "https" && uri.host?.lowercase() in setOf(
+            "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"
+        )
+    }.getOrDefault(false)
+
+    private fun getText(url: String): String {
+        val request = Request.Builder().url(url).header("User-Agent", "Rustify-Updater").build()
+        client.newCall(request).execute().use { response ->
+            require(isTrustedDownloadUrl(response.request.url.toString())) { "Untrusted redirected checksum URL" }
+            if (!response.isSuccessful) error("Checksum manifest HTTP ${response.code}")
+            val bytes = response.body.byteStream().use { input ->
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(8 * 1024)
+                var total = 0
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    require(total <= MAX_MANIFEST_BYTES) { "Checksum manifest is too large" }
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray()
+            }
+            return bytes.toString(Charsets.UTF_8)
+        }
+    }
+
+    private const val MAX_MANIFEST_BYTES = 2 * 1024 * 1024
+    private const val MAX_DESKTOP_PACKAGE_BYTES = 2L * 1024L * 1024L * 1024L
+
+    /** Resolve exactly one GNU sha256sum entry for a safe asset basename. */
+    internal fun expectedSha256(manifest: String, fileName: String): String {
+        require(isSafeAssetName(fileName)) { "Invalid update asset name" }
+        val matches = manifest.lineSequence().mapNotNull { line ->
+            val match = Regex("^([a-fA-F0-9]{64})[ *](.+?)\\s*$").matchEntire(line) ?: return@mapNotNull null
+            val listedName = match.groupValues[2].trimStart().removePrefix("./")
+            if (listedName == fileName) match.groupValues[1].lowercase() else null
+        }.toList()
+        require(matches.size == 1) { "Checksum for $fileName is missing or duplicated" }
+        return matches.single()
+    }
+
+    /** Validate and normalize a GitHub asset digest field when present. */
+    internal fun normalizeDigest(value: String?): String? {
+        if (value.isNullOrBlank()) return null
+        val digest = value.removePrefix("sha256:").lowercase()
+        require(digest.matches(Regex("[a-f0-9]{64}"))) { "Unsupported release asset digest" }
+        return digest
     }
 
     /** The release notes as plain text: comments gone, heading marks and emphasis dropped. */

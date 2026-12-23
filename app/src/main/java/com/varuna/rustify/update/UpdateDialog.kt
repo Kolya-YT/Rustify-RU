@@ -178,7 +178,7 @@ fun UpdateAvailableDialog(info: AppUpdate.UpdateInfo, onDismiss: () -> Unit) {
                     Spacer(Modifier.width(8.dp))
 
                     // While picking an installer, the list above is the action — hide the primary button.
-                    if (info.apkUrl != null && state !is DlState.ChooseInstaller) {
+                    if (info.apkUrl != null && info.checksumUrl != null && state !is DlState.ChooseInstaller) {
                         Button(
                             onClick = {
                                 val ready = state as? DlState.Ready
@@ -210,7 +210,7 @@ fun UpdateAvailableDialog(info: AppUpdate.UpdateInfo, onDismiss: () -> Unit) {
                             }
                             Text(label, color = Color.Black, fontWeight = FontWeight.Bold)
                         }
-                    } else if (info.apkUrl == null) {
+                    } else if (info.apkUrl == null || info.checksumUrl == null) {
                         // No ABI-matched APK asset: offer the release page instead.
                         Button(
                             onClick = { AppUpdate.openReleasePage(context, info) },

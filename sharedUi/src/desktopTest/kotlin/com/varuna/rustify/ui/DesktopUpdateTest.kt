@@ -3,8 +3,10 @@ package com.varuna.rustify.ui
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import java.nio.file.Files
 
 /**
  * The desktop's update check without the network: the version it compares, the package it names
@@ -107,6 +109,99 @@ class DesktopUpdateTest {
     fun upToDateIsNothing() {
         val releases = listOf(release("v5.0.0b", *desktopAssets("5.0.0")))
         assertNull(DesktopUpdate.pick(releases, "5.0.0", "windows-x86_64", listOf(".msi")))
+    }
+
+    @Test
+    fun parsesExactDesktopAssetChecksum() {
+        val digest = "a".repeat(64)
+        assertEquals(digest, DesktopUpdate.expectedSha256("$digest  Rustify-5.1.0-windows-x86_64.msi\\n", "Rustify-5.1.0-windows-x86_64.msi"))
+        assertEquals(digest, DesktopUpdate.expectedSha256("$digest *./Rustify.AppImage\\n", "Rustify.AppImage"))
+    }
+
+    @Test
+    fun rejectsMissingDuplicateAndUnsafeDesktopChecksums() {
+        val digest = "a".repeat(64)
+        assertFailsWith<IllegalArgumentException> { DesktopUpdate.expectedSha256("$digest  other.deb\\n", "rustify.deb") }
+        assertFailsWith<IllegalArgumentException> { DesktopUpdate.expectedSha256("$digest  rustify.deb\\n$digest  rustify.deb\\n", "rustify.deb") }
+        assertFailsWith<IllegalArgumentException> { DesktopUpdate.expectedSha256("$digest  ../rustify.deb\\n", "../rustify.deb") }
+    }
+
+    @Test
+    fun normalizesGitHubSha256Digest() {
+        val digest = "b".repeat(64)
+        assertEquals(digest, DesktopUpdate.normalizeDigest("sha256:$digest"))
+        assertNull(DesktopUpdate.normalizeDigest(null))
+        assertFailsWith<IllegalArgumentException> { DesktopUpdate.normalizeDigest("sha1:$digest") }
+    }
+
+    @Test
+    fun selectedReleaseCarriesExactDownloadAndChecksumMetadata() {
+        val packageName = "rustify-5.1.0-linux-x86_64.deb"
+        val digest = "c".repeat(64)
+        val release = DesktopUpdate.Release(
+            tag = "v5.1.0",
+            title = "Rustify 5.1.0",
+            body = "notes",
+            htmlUrl = "https://github.com/Kolya-YT/Rustify-RU/releases/tag/v5.1.0",
+            assets = listOf(packageName, "SHA256SUMS"),
+            assetDetails = listOf(
+                DesktopUpdate.ReleaseAsset(packageName, "https://github.com/Kolya-YT/Rustify-RU/releases/download/v5.1.0/$packageName", 1234L, digest),
+                DesktopUpdate.ReleaseAsset("SHA256SUMS", "https://github.com/Kolya-YT/Rustify-RU/releases/download/v5.1.0/SHA256SUMS", 256L),
+            ),
+        )
+        val update = DesktopUpdate.pick(listOf(release), "5.0.0", "linux-x86_64", listOf(".deb"))!!
+        assertEquals(packageName, update.asset)
+        assertEquals(1234L, update.assetSize)
+        assertEquals(digest, update.checksumDigest)
+        assertEquals("https://github.com/Kolya-YT/Rustify-RU/releases/download/v5.1.0/$packageName", update.downloadUrl)
+        assertEquals("https://github.com/Kolya-YT/Rustify-RU/releases/download/v5.1.0/SHA256SUMS", update.checksumUrl)
+    }
+
+    @Test
+    fun verifiedPackageCommitReplacesOldFileOnlyAfterStagingExists() {
+        val directory = Files.createTempDirectory("rustify-update-test").toFile()
+        try {
+            val target = java.io.File(directory, "package.deb")
+            val temporary = java.io.File(directory, "new.part")
+            target.writeText("previous verified package")
+            temporary.writeText("new verified package")
+
+            DesktopUpdate.commitVerifiedFile(temporary, target)
+
+            assertEquals("new verified package", target.readText())
+            assertFalse(temporary.exists())
+            assertEquals(emptyList(), directory.listFiles()?.filter { it.name.endsWith(".bak") })
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun verifiedPackageCommitDoesNotDeleteExistingTargetWhenTemporaryIsMissing() {
+        val directory = Files.createTempDirectory("rustify-update-test").toFile()
+        try {
+            val target = java.io.File(directory, "package.deb")
+            val missingTemporary = java.io.File(directory, "missing.part")
+            target.writeText("previous verified package")
+
+            assertFailsWith<IllegalStateException> {
+                DesktopUpdate.commitVerifiedFile(missingTemporary, target)
+            }
+
+            assertEquals("previous verified package", target.readText())
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun onlyNativeInstallerFormatsAreHandedToTheOsInstaller() {
+        listOf("setup.msi", "setup.exe", "package.deb", "package.rpm", "disk.dmg").forEach {
+            assertTrue(DesktopUpdate.canOpenSystemInstaller(it), "Expected native installer: $it")
+        }
+        listOf("portable.zip", "portable.tar.gz", "Rustify.AppImage", "payload.part", "unknown").forEach {
+            assertFalse(DesktopUpdate.canOpenSystemInstaller(it), "Must not auto-open package: $it")
+        }
     }
 
     @Test

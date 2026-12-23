@@ -22,6 +22,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -37,6 +38,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.varuna.rustify.platform.AppDirs
 import com.varuna.rustify.platform.Log
 import com.varuna.rustify.ui.resources.Res
 import com.varuna.rustify.ui.resources.desktop_close_to_tray
@@ -282,12 +284,20 @@ private fun rememberUpdateCheck(): UpdateCheck {
     return remember(scope, platform) { UpdateCheck(scope, platform) }
 }
 
-/** What is new, and the way to it: the release page, in the browser. */
+/** Release notes and a verified package download. Installation remains OS-specific. */
 @Composable
 internal fun DesktopUpdateDialog(info: DesktopUpdate.UpdateInfo, onDismiss: () -> Unit) {
     val platform = LocalAppPlatform.current
+    val scope = rememberCoroutineScope()
+    var downloading by remember(info.tag) { mutableStateOf(false) }
+    var progress by remember(info.tag) { mutableStateOf(-1f) }
+    var resultMessage by remember(info.tag) { mutableStateOf<String?>(null) }
+    var downloadedFile by remember(info.tag) { mutableStateOf<java.io.File?>(null) }
+    val canDownload = info.asset != null && info.downloadUrl != null &&
+        (info.checksumDigest != null || info.checksumUrl != null)
+
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!downloading) onDismiss() },
         containerColor = CardColor,
         title = {
             Column {
@@ -302,28 +312,110 @@ internal fun DesktopUpdateDialog(info: DesktopUpdate.UpdateInfo, onDismiss: () -
                     text = DesktopUpdate.plainNotes(info.body).ifBlank { info.tag },
                     color = Color(0xFFDDDDDD),
                     fontSize = 13.sp,
-                    modifier = Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState()),
+                    modifier = Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()),
                 )
                 info.asset?.let { asset ->
                     Spacer(Modifier.height(12.dp))
                     Text(stringResource(Res.string.desktop_update_package, asset), color = Color.Gray, fontSize = 12.sp)
                 }
+                if (downloading) {
+                    Spacer(Modifier.height(12.dp))
+                    if (progress >= 0f) LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                    else LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    Text(
+                        if (progress >= 0f) "Downloading and verifying: ${(progress * 100).toInt()}%"
+                        else "Downloading and verifying…",
+                        color = Color.Gray,
+                        fontSize = 12.sp,
+                    )
+                }
+                resultMessage?.let {
+                    Spacer(Modifier.height(10.dp))
+                    Text(it, color = if (downloadedFile != null) Green else Color(0xFFFF8A80), fontSize = 12.sp)
+                }
+                downloadedFile?.let {
+                    Spacer(Modifier.height(4.dp))
+                    Text(it.absolutePath, color = Color.Gray, fontSize = 11.sp)
+                }
+                downloadedFile?.let { file ->
+                    Spacer(Modifier.height(8.dp))
+                    TextButton(onClick = {
+                        runCatching { DesktopUpdate.openDownloadFolder(file) }
+                            .onFailure { resultMessage = "Could not open download folder: ${it.message ?: "unknown error"}" }
+                    }) {
+                        Text("Open download folder", color = Green)
+                    }
+                }
+                downloadedFile?.takeIf { it.extension.equals("AppImage", ignoreCase = true) }?.let { file ->
+                    TextButton(onClick = {
+                        runCatching { DesktopUpdate.scheduleAppImageUpdate(file) }
+                            .onSuccess { resultMessage = "AppImage update is staged. Quit Rustify normally to let the helper replace it, verify launch, and roll back if startup fails." }
+                            .onFailure { resultMessage = "Could not schedule AppImage update: ${it.message ?: "unknown error"}" }
+                    }) {
+                        Text("Prepare AppImage update", color = Green)
+                    }
+                }
+                downloadedFile?.let { file ->
+                    val installable = file.extension.lowercase() in setOf("msi", "exe", "deb", "rpm", "dmg")
+                    if (installable) {
+                        TextButton(onClick = {
+                            runCatching { DesktopUpdate.openSystemInstaller(file) }
+                                .onSuccess { resultMessage = "Installer opened. Follow the operating system prompts, then restart Rustify." }
+                                .onFailure { resultMessage = "Could not open installer: ${it.message ?: "unknown error"}" }
+                        }) {
+                            Text("Open system installer", color = Green)
+                        }
+                    }
+                }
             }
         },
         confirmButton = {
-            Button(
-                onClick = {
-                    platform.openUrl(info.htmlUrl)
-                    onDismiss()
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = Green),
-                shape = RoundedCornerShape(10.dp),
-            ) {
-                Text(stringResource(Res.string.update_open_github), color = Color.Black, fontWeight = FontWeight.Bold)
+            Column {
+                if (canDownload && downloadedFile == null) {
+                    Button(
+                        enabled = !downloading,
+                        onClick = {
+                            if (downloading) return@Button
+                            downloading = true
+                            resultMessage = null
+                            progress = -1f
+                            scope.launch {
+                                runCatching {
+                                    DesktopUpdate.downloadVerified(
+                                        info = info,
+                                        directory = java.io.File(AppDirs.cache, "updates"),
+                                        onProgress = { value -> progress = value },
+                                    )
+                                }.onSuccess { file ->
+                                    downloadedFile = file
+                                    resultMessage = "Package downloaded and SHA-256 verified. Installation is not started."
+                                }.onFailure { error ->
+                                    resultMessage = "Download or verification failed: ${error.message ?: "unknown error"}"
+                                }
+                                downloading = false
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = Green),
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
+                        Text(if (downloading) "Please wait…" else "Download and verify", color = Color.Black, fontWeight = FontWeight.Bold)
+                    }
+                }
+                Button(
+                    onClick = {
+                        platform.openUrl(info.htmlUrl)
+                        if (!downloading) onDismiss()
+                    },
+                    enabled = !downloading,
+                    colors = ButtonDefaults.buttonColors(containerColor = Green),
+                    shape = RoundedCornerShape(10.dp),
+                ) {
+                    Text(stringResource(Res.string.update_open_github), color = Color.Black, fontWeight = FontWeight.Bold)
+                }
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(Res.string.update_cancel), color = Color.Gray) }
+            TextButton(onClick = onDismiss, enabled = !downloading) { Text(stringResource(Res.string.update_cancel), color = Color.Gray) }
         },
     )
 }
