@@ -55,10 +55,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.varuna.rustify.bridge.FullTrack
 import com.varuna.rustify.bridge.SpotifyRepository
+import com.varuna.rustify.bridge.YtMusicRepository
 import com.varuna.rustify.dj.DjAutoController
 import com.varuna.rustify.dj.DjEngine
 import com.varuna.rustify.dj.DjMode
 import com.varuna.rustify.dj.DjSettings
+import com.varuna.rustify.dj.DjVoiceCommand
+import com.varuna.rustify.dj.DjVoiceCommands
 import com.varuna.rustify.player.LocalPlayer
 import com.varuna.rustify.ui.LocalAppPlatform
 import com.varuna.rustify.ui.LocalAppServices
@@ -88,6 +91,8 @@ fun DjScreen(
     val player = LocalPlayer.current
     val scope = rememberCoroutineScope()
     val green = Color(0xFF1DB954)
+    val ytmRepo = remember(platform.filesDir) { YtMusicRepository(platform.filesDir) }
+    var musicCatalog by remember { mutableStateOf(DjSettings.musicCatalog(platform)) }
 
     var request by remember { mutableStateOf("") }
     var isLoading by remember { mutableStateOf(false) }
@@ -118,7 +123,7 @@ fun DjScreen(
         }.getOrDefault(emptyList())
     }
 
-    fun startDj() {
+    fun startDj(requestText: String = request) {
         if (isLoading) return
         isLoading = true
         intro = null
@@ -126,8 +131,11 @@ fun DjScreen(
         resultTracks = emptyList()
         scope.launch {
             runCatching {
-                val engine = DjEngine(platform, spotifyRepo) { services.localDjProvider() }
-                engine.run(request = request, nowPlaying = nowPlaying, queue = queue)
+                val engine = DjEngine(
+                    platform, spotifyRepo, { services.localDjProvider() },
+                    ytmRepo = ytmRepo, musicCatalog = musicCatalog
+                )
+                engine.run(request = requestText, nowPlaying = nowPlaying, queue = queue)
             }.onSuccess { res ->
                 intro = res.intro
                 resultTracks = res.tracks
@@ -160,11 +168,33 @@ fun DjScreen(
     fun listen() {
         speech.listen(
             languageTag = voiceLang,
-            onResult = { text ->
-                request = text
-                val lower = text.lowercase()
-                val wantsNext = listOf("siguiente", "cambia", "next", "change", "otro").any { lower.contains(it) }
-                if (DjAutoController.isActive && wantsNext) DjAutoController.next() else startDj()
+            onResult = { phrase ->
+                when (val command = DjVoiceCommands.parse(phrase)) {
+                    DjVoiceCommand.Play -> {
+                        player.play()
+                        services.djVoice.speak("Продолжаю воспроизведение.")
+                    }
+                    DjVoiceCommand.Pause -> {
+                        player.pause()
+                        services.djVoice.speak("Поставил на паузу.")
+                    }
+                    DjVoiceCommand.Next -> {
+                        if (DjAutoController.isActive) DjAutoController.next() else player.skipToNext()
+                        services.djVoice.speak("Переключаю следующий трек.")
+                    }
+                    DjVoiceCommand.Previous -> {
+                        player.skipToPrevious()
+                        services.djVoice.speak("Возвращаю предыдущий трек.")
+                    }
+                    DjVoiceCommand.StopDj -> {
+                        DjAutoController.stop()
+                        services.djVoice.speak("Автоматический диджей остановлен.")
+                    }
+                    is DjVoiceCommand.Recommendation -> {
+                        request = command.request
+                        startDj(command.request)
+                    }
+                }
             },
             onError = {
                 platform.toast(micUnavailableMsg)
@@ -230,6 +260,27 @@ fun DjScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(Modifier.padding(16.dp)) {
+                    Text("Источник рекомендаций", color = Color.Gray, fontSize = 12.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp, bottom = 10.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                musicCatalog = "spotify"
+                                DjSettings.setMusicCatalog(platform, musicCatalog)
+                            },
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                contentColor = if (musicCatalog == "spotify") green else Color.LightGray
+                            )
+                        ) { Text("Spotify") }
+                        OutlinedButton(
+                            onClick = {
+                                musicCatalog = "ytm"
+                                DjSettings.setMusicCatalog(platform, musicCatalog)
+                            },
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                contentColor = if (musicCatalog == "ytm") green else Color.LightGray
+                            )
+                        ) { Text("YouTube Music") }
+                    }
                     OutlinedTextField(
                         value = request,
                         onValueChange = { request = it },
@@ -263,14 +314,14 @@ fun DjScreen(
                         )
                         moods.forEach { (query, label) ->
                             androidx.compose.material3.AssistChip(
-                                onClick = { request = query; startDj() },
+                                onClick = { request = query; startDj(query) },
                                 label = { Text(stringResource(label), color = Color.White) },
                                 enabled = !isLoading
                             )
                         }
                         topArtists.forEach { name ->
                             androidx.compose.material3.AssistChip(
-                                onClick = { request = "more like $name"; startDj() },
+                                onClick = { val query = "more like $name"; request = query; startDj(query) },
                                 label = { Text(stringResource(Res.string.dj_chip_more_like, name), color = Color.White, maxLines = 1) },
                                 enabled = !isLoading
                             )

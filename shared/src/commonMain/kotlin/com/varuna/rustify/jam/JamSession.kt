@@ -144,7 +144,7 @@ class JamSession(
         }
         revision = after
         lastApplied = -1
-        _ui.value = Ui(role = if (host) Role.HOST else Role.GUEST, code = pretty(code), connected = true)
+        _ui.value = Ui(role = if (host) Role.HOST else Role.GUEST, code = pretty(code), connected = false)
         if (!host) player.intercept = ::forward
         jobs += scope.launch { pollLoop() }
         if (host) jobs += scope.launch { publishLoop() }
@@ -154,25 +154,29 @@ class JamSession(
     /** "h2bt7xc9p3xa" → "H2BT-7XC9-P3XA", for showing; the core reads either. */
     fun pretty(code: String): String = code.filter { it.isLetterOrDigit() }.uppercase().chunked(4).joinToString("-")
 
+    /**
+     * Starts leaving a room for call sites that cannot suspend. The UI should prefer [leaveNow]
+     * so it can disable the control until the broker has received the leave message.
+     */
     fun leave() {
-        jobs.forEach { it.cancel() }
-        jobs.clear()
-        player.intercept = null
-        if (_ui.value.role != Role.NONE) scope.launch { runCatching { core.leave() } }
-        _ui.value = Ui()
+        scope.launch { leaveNow() }
     }
 
     /**
-     * [leave] for a process about to end: waits until the room has been told (presence cleared, and
-     * the state too when hosting), which [leave] only launches.
+     * Stops this session deterministically: stop polling/publishing, remove the guest command
+     * interceptor, notify the broker, then reset the visible state. Awaiting core.leave() prevents
+     * a rapid re-join from racing with the previous room's disconnect.
      */
     suspend fun leaveNow() {
         val inRoom = _ui.value.role != Role.NONE
         jobs.forEach { it.cancel() }
         jobs.clear()
         player.intercept = null
-        _ui.value = Ui()
-        if (inRoom) runCatching { core.leave() }
+        val leaveFailure = if (inRoom) {
+            runCatching { core.leave() }.exceptionOrNull()
+        } else null
+        _ui.value = Ui(error = leaveFailure?.let { "Could not notify the room that you left: ${it.message ?: "connection error"}" })
+        leaveFailure?.let { Log.w(TAG, "could not leave Jam cleanly", it) }
     }
 
     fun kick(id: String) {

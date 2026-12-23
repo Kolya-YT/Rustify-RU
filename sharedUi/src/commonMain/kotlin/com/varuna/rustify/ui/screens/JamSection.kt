@@ -24,17 +24,36 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.varuna.rustify.jam.JamSession
+import com.varuna.rustify.ui.resources.Res
+import com.varuna.rustify.ui.resources.jam_close
+import com.varuna.rustify.ui.resources.jam_code
+import com.varuna.rustify.ui.resources.jam_connected
+import com.varuna.rustify.ui.resources.jam_failed
+import com.varuna.rustify.ui.resources.jam_host
+import com.varuna.rustify.ui.resources.jam_leaving
+import com.varuna.rustify.ui.resources.jam_desc
+import com.varuna.rustify.ui.resources.jam_hosting
+import com.varuna.rustify.ui.resources.jam_join
+import com.varuna.rustify.ui.resources.jam_joined
+import com.varuna.rustify.ui.resources.jam_kicked
+import com.varuna.rustify.ui.resources.jam_leave
+import com.varuna.rustify.ui.resources.jam_reconnecting
+import com.varuna.rustify.ui.resources.jam_remove
+import com.varuna.rustify.ui.resources.jam_start
+import com.varuna.rustify.ui.resources.jam_title
 import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.stringResource
 
 /**
  * Jam: one device hosts the queue, the others join with its code and play it in step — phones and
  * computers in the same room, since the broker and the encryption are the core's on both.
  */
 @Composable
-fun JamSection(jam: JamSession) {
+fun JamSection(jam: JamSession, onClose: () -> Unit = {}) {
     val ui by jam.ui.collectAsState()
     var code by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var leaving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
@@ -48,50 +67,84 @@ fun JamSection(jam: JamSession) {
     }
 
     Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Jam", style = MaterialTheme.typography.titleLarge)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(stringResource(Res.string.jam_title), style = MaterialTheme.typography.titleLarge)
+            TextButton(onClick = onClose, enabled = ui.role == JamSession.Role.NONE && !busy && !leaving) {
+                Text(stringResource(Res.string.jam_close))
+            }
+        }
         when (ui.role) {
             JamSession.Role.NONE -> {
                 Text(
-                    "Listen together: host the queue, or join someone's with their code. End-to-end " +
-                        "encrypted; the broker (${jam.broker}) sees only a hash of the code.",
+                    stringResource(Res.string.jam_desc, jam.broker),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                if (ui.kicked) Text("The host removed you from the Jam.", color = MaterialTheme.colorScheme.error)
-                Button(enabled = !busy, onClick = { run { jam.host() } }) { Text("Host a Jam") }
+                if (ui.kicked) Text(stringResource(Res.string.jam_kicked), color = MaterialTheme.colorScheme.error)
+                Button(enabled = !busy, onClick = { run { jam.host() } }) {
+                    Text(stringResource(Res.string.jam_start))
+                }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedTextField(
                         value = code,
                         onValueChange = { code = it },
                         singleLine = true,
-                        label = { Text("Code") },
+                        label = { Text(stringResource(Res.string.jam_code)) },
                         modifier = Modifier.weight(1f),
                     )
                     Button(enabled = !busy && code.isNotBlank(), onClick = { run { jam.join(code.trim()) } }) {
-                        Text("Join")
+                        Text(stringResource(Res.string.jam_join))
                     }
                 }
             }
             JamSession.Role.HOST, JamSession.Role.GUEST -> {
                 Text(
-                    if (ui.role == JamSession.Role.HOST) "Hosting" else "Joined",
+                    stringResource(if (ui.role == JamSession.Role.HOST) Res.string.jam_hosting else Res.string.jam_joined),
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(ui.code, style = MaterialTheme.typography.headlineMedium)
                 Text(
-                    if (ui.connected) "Connected" else "Reconnecting…",
+                    stringResource(if (ui.connected) Res.string.jam_connected else Res.string.jam_reconnecting),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 ui.participants.forEach { p ->
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(p.name + if (p.host) " (host)" else "", modifier = Modifier.weight(1f))
+                        Text(
+                            if (p.host) stringResource(Res.string.jam_host_participant, p.name) else p.name,
+                            modifier = Modifier.weight(1f),
+                        )
                         if (ui.role == JamSession.Role.HOST && !p.host) {
-                            TextButton(onClick = { jam.kick(p.id) }) { Text("Remove") }
+                            TextButton(onClick = { jam.kick(p.id) }) {
+                                Text(stringResource(Res.string.jam_remove))
+                            }
                         }
                     }
                 }
-                Button(onClick = { jam.leave() }) { Text("Leave") }
+                Button(
+                    enabled = !busy && !leaving,
+                    onClick = {
+                        if (!leaving) {
+                            leaving = true
+                            error = null
+                            scope.launch {
+                                try {
+                                    jam.leaveNow()
+                                } finally {
+                                    leaving = false
+                                }
+                            }
+                        }
+                    },
+                ) {
+                    Text(stringResource(if (leaving) Res.string.jam_leaving else Res.string.jam_leave))
+                }
             }
         }
-        (error ?: ui.error)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        (error ?: ui.error)?.let {
+            Text(stringResource(Res.string.jam_error, it), color = MaterialTheme.colorScheme.error)
+        }
     }
 }
