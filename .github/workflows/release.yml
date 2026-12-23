@@ -418,7 +418,9 @@ jobs:
     needs: [prepare, desktop, ios, server, android]
     env:
       TAG: ${{ needs.prepare.outputs.tag }}
-    if: ${{ !cancelled() }}
+    # Never create or update a release from a partial build. Matrix jobs count as
+    # success only when every required architecture completed successfully.
+    if: ${{ always() && needs.prepare.result == 'success' && needs.desktop.result == 'success' && needs.ios.result == 'success' && needs.server.result == 'success' && needs.android.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v8
@@ -426,16 +428,52 @@ jobs:
           pattern: release-*
           path: out
           merge-multiple: true
+      - name: Verify complete release payload
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -d out
+          require_file() {
+            local pattern="$1"
+            if ! compgen -G "out/$pattern" > /dev/null; then
+              echo "::error::Required release asset is missing: $pattern"
+              exit 1
+            fi
+          }
+          # Android: all supported ABIs.
+          require_file "*-android-arm64-v8a*.apk"
+          require_file "*-android-armeabi-v7a*.apk"
+          require_file "*-android-x86_64*.apk"
+          # iOS and desktop: all supported platforms/architectures.
+          require_file "*-ios-unsigned.ipa"
+          require_file "*-windows-x86_64.msi"
+          require_file "*-windows-x86_64-setup.exe"
+          require_file "*-windows-x86_64-portable.zip"
+          require_file "*-linux-x86_64.deb"
+          require_file "*-linux-x86_64.rpm"
+          require_file "*-linux-x86_64.AppImage"
+          require_file "*-linux-x86_64-portable.tar.gz"
+          require_file "*-linux-aarch64.deb"
+          require_file "*-linux-aarch64.rpm"
+          require_file "*-linux-aarch64.AppImage"
+          require_file "*-linux-aarch64-portable.tar.gz"
+          require_file "*-macos-arm64.dmg"
+          require_file "*-macos-x86_64.dmg"
+          # Server archives for all supported architectures.
+          require_file "rustify-server-*-linux-x86_64.tar.gz"
+          require_file "rustify-server-*-linux-aarch64.tar.gz"
+          require_file "rustify-server-*-linux-armv7.tar.gz"
+          echo "Verified complete release payload:"
+          find out -maxdepth 1 -type f -printf '%f\\n' | sort
       - name: Draft release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          ls -l out
           if gh release view "$TAG" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             gh release upload "$TAG" out/* --clobber -R "$GITHUB_REPOSITORY"
           else
             gh release create "$TAG" out/* --draft --verify-tag --title "Rustify $TAG" -R "$GITHUB_REPOSITORY" \
-              --notes "Draft made by the release workflow. If the APKs are not listed, attach the ones built at home before publishing."
+              --notes "Draft made by the release workflow. All required platform artifacts were verified before creation."
           fi
