@@ -34,7 +34,6 @@ jobs:
   # For manual runs, create the requested version tag on the selected main commit.
   # Tag-push runs already have their tag and skip this job.
   prepare:
-    if: ${{ github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
