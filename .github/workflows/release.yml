@@ -14,17 +14,12 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
-    inputs:
-      tag:
-        description: Existing tag to build
-        required: true
 
 permissions:
   contents: write
   packages: write
 
 env:
-  TAG: ${{ github.event_name == 'workflow_dispatch' && (startsWith(github.event.inputs.tag, 'v') && github.event.inputs.tag || format('v{0}', github.event.inputs.tag)) || github.ref_name }}
   # Drive's sign-in on the desktop, iOS and the web (generateDriveClient reads these). Without them
   # those builds ship with no Drive, as 5.0.0's APKs did.
   DRIVE_APPAUTH_CLIENT_ID: ${{ secrets.DRIVE_APPAUTH_CLIENT_ID }}
@@ -35,29 +30,52 @@ jobs:
   # Tag-push runs already have their tag and skip this job.
   prepare:
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: main
+          ref: ${{ github.event_name == 'workflow_dispatch' && 'main' || github.ref }}
           fetch-depth: 0
-      - name: Create version tag if missing
+      - name: Resolve release version and tag
+        id: resolve
         shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
-            echo "Tag $TAG already exists; keeping it."
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            version="$(sed -nE 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' app/build.gradle.kts | head -n1)"
+            if [ -z "$version" ]; then
+              echo "::error::Could not read versionName from app/build.gradle.kts"
+              exit 1
+            fi
+            base_tag="v$version"
+            tag="$base_tag"
+            if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+              existing_sha="$(git rev-list -n1 "$tag")"
+              if [ "$existing_sha" != "$GITHUB_SHA" ]; then
+                tag="$base_tag-build.$GITHUB_RUN_NUMBER"
+                if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+                  tag="$tag.$GITHUB_RUN_ATTEMPT"
+                fi
+              fi
+            fi
+            if ! git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+              git config user.name "github-actions[bot]"
+              git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+              git tag -a "$tag" "$GITHUB_SHA" -m "Rustify $tag"
+              git push origin "refs/tags/$tag"
+            fi
           else
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git tag -a "$TAG" "$GITHUB_SHA" -m "Rustify $TAG"
-            git push origin "refs/tags/$TAG"
+            tag="$GITHUB_REF_NAME"
           fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Release tag: $tag"
   # Windows: .msi, setup .exe, portable .zip. Linux: .deb, .rpm, .AppImage, portable .tar.gz.
   # macOS: .dmg for Apple Silicon and for Intel. Each is jpackage on its own host.
   desktop:
     needs: prepare
+    env:
+      TAG: ${{ needs.prepare.outputs.tag }}
     strategy:
       fail-fast: false
       matrix:
@@ -71,7 +89,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${{ env.TAG }}
+          ref: ${{ needs.prepare.outputs.tag }}
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -135,6 +153,8 @@ jobs:
   # Unsigned .ipa for AltStore/SideStore, which sign it with the user's own Apple ID (docs 25 §6).
   ios:
     needs: prepare
+    env:
+      TAG: ${{ needs.prepare.outputs.tag }}
     runs-on: macos-latest
     env:
       IOS_TARGETS: iosArm64
@@ -176,6 +196,8 @@ jobs:
   # The interface in a browser, which goes inside every server package and the image.
   web:
     needs: prepare
+    env:
+      TAG: ${{ needs.prepare.outputs.tag }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -195,7 +217,9 @@ jobs:
 
   # rustify-server (docs 28): a tarball per architecture, and the binary for the Docker image.
   server:
-    needs: web
+    needs: [prepare, web]
+    env:
+      TAG: ${{ needs.prepare.outputs.tag }}
     strategy:
       fail-fast: false
       matrix:
@@ -259,7 +283,9 @@ jobs:
 
   # Multi-architecture image from the binaries above, only when PUBLISH_DOCKER is "true".
   docker:
-    needs: server
+    needs: [prepare, server]
+    env:
+      TAG: ${{ needs.prepare.outputs.tag }}
     if: ${{ !cancelled() && vars.PUBLISH_DOCKER == 'true' }}
     runs-on: ubuntu-latest
     steps:
@@ -308,6 +334,8 @@ jobs:
   # without it we still produce installable preview APKs signed with the CI debug key, clearly marked as non-production.
   android:
     needs: prepare
+    env:
+      TAG: ${{ needs.prepare.outputs.tag }}
     runs-on: ubuntu-latest
     env:
       HAS_KEY: ${{ secrets.ANDROID_KEYSTORE_B64 != '' }}
@@ -379,7 +407,9 @@ jobs:
   # Whatever was built, in a draft release for the tag. A platform that failed is simply missing
   # from it, which the draft's file list makes obvious before anyone publishes.
   release:
-    needs: [desktop, ios, server, android]
+    needs: [prepare, desktop, ios, server, android]
+    env:
+      TAG: ${{ needs.prepare.outputs.tag }}
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
