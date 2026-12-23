@@ -39,10 +39,10 @@ private const val PROFILE = "ytm-sign-in"
  * Google's sign-in page for the YouTube Music account, and the cookies it leaves for
  * music.youtube.com.
  *
- * What is left behind matters more here than in the Spotify one: the jar holds a whole Google account,
- * in clear in the WebView's own files, and a session the page kept refreshing would outdate the copy
- * the app keeps. So it is a jar of its own, emptied as soon as the answer is out; a WebView without
- * profiles gets the shared one, with Google's and YouTube's cookies expired by name.
+ * The dedicated profile is persistent: after the first Google sign-in, later connections reuse the
+ * existing Google session and normally return the YouTube Music cookies without asking for credentials
+ * again. The profile is scoped to this app and Android's app sandbox; the extracted account cookie is
+ * separately stored through the platform secret store by YtmAccountSession.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -52,9 +52,9 @@ fun YtmLoginWebView(onCookie: (String) -> Unit, onCancel: () -> Unit) {
     DisposableEffect(Unit) {
         onDispose {
             webView?.let { view ->
-                val jar = jarOf(view)
                 view.stopLoading()
-                forget(jar)
+                // Keep the dedicated profile's Google session. Clearing it here forced a full
+                // email/password challenge on every connection instead of a one-tap reconnect.
                 view.destroy()
             }
         }
