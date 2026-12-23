@@ -278,32 +278,25 @@ jobs:
             ${{ env.IMAGE }}:${{ env.TAG }}
             ${{ env.IMAGE }}:latest
 
-  # One APK per ABI (arm64-v8a, armeabi-v7a, x86_64), never a universal one, with the baseline
-  # profiles the release build always carries. Only with the signing key in secrets.
+  # One APK per ABI (arm64-v8a, armeabi-v7a, x86_64). A release keystore is optional:
+  # without it we still produce installable-for-testing unsigned APKs, clearly marked unsigned.
   android:
     runs-on: ubuntu-latest
     env:
       HAS_KEY: ${{ secrets.ANDROID_KEYSTORE_B64 != '' }}
     steps:
-      - if: env.HAS_KEY != 'true'
-        run: echo "::notice::No ANDROID_KEYSTORE_B64 secret, so no APKs here; attach the ones built at home."
-      - if: env.HAS_KEY == 'true'
-        uses: actions/checkout@v5
+      - uses: actions/checkout@v5
         with:
           ref: ${{ env.TAG }}
-      - if: env.HAS_KEY == 'true'
-        uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
-      - if: env.HAS_KEY == 'true'
-        uses: actions/setup-java@v5
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
-      - if: env.HAS_KEY == 'true'
-        uses: gradle/actions/setup-gradle@v5
-      - if: env.HAS_KEY == 'true'
-        name: Build the signed APKs
+      - uses: gradle/actions/setup-gradle@v5
+      - name: Build Android APKs
         shell: bash
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
@@ -316,25 +309,33 @@ jobs:
         run: |
           set -euo pipefail
           cargo install cargo-ndk --locked
-          echo "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/release.jks"
           {
             echo "default_web_client_id=$DEFAULT_WEB_CLIENT_ID"
             echo "drive_appauth_client_id=$DRIVE_APPAUTH_CLIENT_ID"
             echo "drive_appauth_client_secret=$DRIVE_APPAUTH_CLIENT_SECRET"
           } > local.properties
-          ./gradlew :app:assembleRelease --no-daemon \
-            -Pandroid.injected.signing.store.file="$RUNNER_TEMP/release.jks" \
-            -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
-            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
-            -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
+          if [ "$HAS_KEY" = "true" ]; then
+            echo "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/release.jks"
+            ./gradlew :app:assembleRelease --no-daemon \
+              -Pandroid.injected.signing.store.file="$RUNNER_TEMP/release.jks" \
+              -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
+              -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+              -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
+            suffix=""
+          else
+            echo "::warning::ANDROID_KEYSTORE_B64 is not configured; producing unsigned APKs."
+            ./gradlew :app:assembleRelease --no-daemon
+            suffix="-unsigned"
+          fi
           mkdir -p release-out
           for abi in arm64-v8a armeabi-v7a x86_64; do
-            cp "app/build/outputs/apk/release/app-$abi-release.apk" "release-out/Rustify-${TAG#v}-android-$abi.apk"
+            apk="$(find app/build/outputs/apk/release -maxdepth 1 -type f -name "app-$abi-release*.apk" -print -quit)"
+            test -n "$apk"
+            cp "$apk" "release-out/Rustify-${TAG#v}-android-$abi$suffix.apk"
           done
           rm -f "$RUNNER_TEMP/release.jks"
           ls -l release-out
-      - if: env.HAS_KEY == 'true'
-        uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7
         with:
           name: release-android
           path: release-out/*
