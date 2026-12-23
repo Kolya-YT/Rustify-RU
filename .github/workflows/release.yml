@@ -366,9 +366,14 @@ jobs:
           # libclang shared library. The NDK's clang binary alone is not sufficient.
           sudo apt-get update -qq
           sudo apt-get install -y -qq libclang-dev
-          LIBCLANG_PATH="$(dirname "$(find /usr/lib/llvm-* -type f -name libclang.so -print -quit)")"
-          test -n "$LIBCLANG_PATH" && test -f "$LIBCLANG_PATH/libclang.so"
-          export LIBCLANG_PATH
+          LIBCLANG_SO="$(find -L /usr/lib/llvm-* /usr/lib -name libclang.so -print -quit 2>/dev/null || true)"
+          if [ -z "$LIBCLANG_SO" ]; then
+            echo "::error::libclang.so was not found after installing libclang-dev"
+            dpkg -L libclang-dev libclang-21-dev 2>/dev/null | grep -E '/libclang\\.so(\\.|$)' || true
+            exit 1
+          fi
+          export LIBCLANG_PATH="$(dirname "$LIBCLANG_SO")"
+          echo "Using libclang: $LIBCLANG_SO (LIBCLANG_PATH=$LIBCLANG_PATH)"
 
           cargo install cargo-ndk --locked
           {
