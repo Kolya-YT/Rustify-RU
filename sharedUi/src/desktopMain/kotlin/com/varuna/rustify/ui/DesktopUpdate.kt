@@ -326,10 +326,24 @@ object DesktopUpdate {
         client.newCall(request).execute().use { response ->
             require(isTrustedDownloadUrl(response.request.url.toString())) { "Untrusted redirected checksum URL" }
             if (!response.isSuccessful) error("Checksum manifest HTTP ${response.code}")
-            return response.body.string()
+            val bytes = response.body.byteStream().use { input ->
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(8 * 1024)
+                var total = 0
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    require(total <= MAX_MANIFEST_BYTES) { "Checksum manifest is too large" }
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray()
+            }
+            return bytes.toString(Charsets.UTF_8)
         }
     }
 
+    private const val MAX_MANIFEST_BYTES = 2 * 1024 * 1024
     private const val MAX_DESKTOP_PACKAGE_BYTES = 2L * 1024L * 1024L * 1024L
 
     /** Resolve exactly one GNU sha256sum entry for a safe asset basename. */
