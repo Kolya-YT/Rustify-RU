@@ -313,5 +313,10 @@ fn persistent_data_dir(youtube_music: bool) -> std::io::Result<PathBuf> {
 
     let dir = base.join("Rustify").join("sign-in").join(service);
     std::fs::create_dir_all(&dir)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
+    }
     Ok(dir)
 }
