@@ -270,6 +270,2440 @@ object DesktopUpdate {
         }
     }
 
+    /**
+     * Prepare an AppImage replacement helper. The helper waits for this process to exit,
+     * atomically swaps the verified image, starts the new image, and restores the backup if
+     * the new process does not stay alive. The user must explicitly quit Rustify afterwards.
+     */
+    fun scheduleAppImageUpdate(verifiedPackage: File, helperDirectory: File = File(AppDirs.cache, "updates")): File {
+        require(verifiedPackage.isFile && verifiedPackage.extension.equals("AppImage", ignoreCase = true)) {
+            "A verified AppImage package is required"
+        }
+        val runningImage = System.getenv("APPIMAGE")?.takeIf { it.isNotBlank() }?.let(::File)
+            ?: error("Rustify was not started from an AppImage")
+        require(runningImage.isFile) { "The running AppImage could not be found" }
+        require(runningImage.canonicalFile != verifiedPackage.canonicalFile) { "Update package must differ from the running image" }
+        require(runningImage.canWrite() || runningImage.parentFile?.canWrite() == true) {
+            "The AppImage location is not writable by this user"
+        }
+        require(helperDirectory.mkdirs() || helperDirectory.isDirectory) { "Cannot create updater helper directory" }
+        val staged = File(helperDirectory, "rustify-next-${System.currentTimeMillis()}.AppImage")
+        verifiedPackage.copyTo(staged, overwrite = false)
+        require(staged.setExecutable(true, true) || staged.canExecute()) { "Cannot mark staged AppImage executable" }
+        val helper = File(helperDirectory, "rustify-appimage-update-${System.currentTimeMillis()}.sh")
+        val script = """
+            #!/bin/sh
+            set -eu
+            pid="\$1"
+            target=${'
+        fileName.substringAfterLast('.', "").lowercase() in setOf("msi", "exe", "deb", "rpm", "dmg")
+
+    /** Hand a verified native installer to the OS package handler without invoking a shell. */
+    fun openSystemInstaller(file: File) {
+        require(file.isFile) { "Verified update package does not exist" }
+        require(canOpenSystemInstaller(file.name)) {
+            "This package format must be installed manually from the download folder"
+        }
+        require(java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
+            "The system installer is not available"
+        }
+        java.awt.Desktop.getDesktop().open(file)
+    }
+    /** Open the staging directory in the system file manager; never execute the package. */
+    fun openDownloadFolder(file: File) {
+        require(file.isFile) { "Verified update package does not exist" }
+        val parent = file.parentFile ?: error("Update package has no parent directory")
+        require(parent.isDirectory) { "Update staging directory does not exist" }
+        require(java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
+            "The system file manager is not available"
+        }
+        java.awt.Desktop.getDesktop().open(parent)
+    }
+    /** Commit a verified temporary file without sacrificing a previous verified package. */
+    internal fun commitVerifiedFile(temporary: File, target: File) {
+        require(temporary.parentFile == target.parentFile) { "Update files must share a directory" }
+        val directory = target.parentFile ?: error("Update target has no parent directory")
+        val backup = if (target.exists()) File.createTempFile("rustify-update-previous-", ".bak", directory) else null
+        if (backup != null && (!backup.delete() || !target.renameTo(backup))) {
+            error("Cannot preserve previous staged package")
+        }
+        if (!temporary.renameTo(target)) {
+            if (backup != null && !backup.renameTo(target)) {
+                error("Cannot finalize package and cannot restore previous verified package: ${backup.absolutePath}")
+            }
+            error("Cannot finalize verified package")
+        }
+        backup?.delete()
+    }
+
+    private fun isSafeAssetName(value: String): Boolean =
+        value.isNotBlank() && value != "." && value != ".." && value.matches(Regex("[A-Za-z0-9._+-]+"))
+
+    private fun isTrustedDownloadUrl(value: String): Boolean = runCatching {
+        val uri = java.net.URI(value)
+        uri.scheme == "https" && uri.host?.lowercase() in setOf(
+            "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"
+        )
+    }.getOrDefault(false)
+
+    private fun getText(url: String): String {
+        val request = Request.Builder().url(url).header("User-Agent", "Rustify-Updater").build()
+        client.newCall(request).execute().use { response ->
+            require(isTrustedDownloadUrl(response.request.url.toString())) { "Untrusted redirected checksum URL" }
+            if (!response.isSuccessful) error("Checksum manifest HTTP ${response.code}")
+            val bytes = response.body.byteStream().use { input ->
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(8 * 1024)
+                var total = 0
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    require(total <= MAX_MANIFEST_BYTES) { "Checksum manifest is too large" }
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray()
+            }
+            return bytes.toString(Charsets.UTF_8)
+        }
+    }
+
+    private const val MAX_MANIFEST_BYTES = 2 * 1024 * 1024
+    private const val MAX_DESKTOP_PACKAGE_BYTES = 2L * 1024L * 1024L * 1024L
+
+    /** Resolve exactly one GNU sha256sum entry for a safe asset basename. */
+    internal fun expectedSha256(manifest: String, fileName: String): String {
+        require(isSafeAssetName(fileName)) { "Invalid update asset name" }
+        val matches = manifest.lineSequence().mapNotNull { line ->
+            val match = Regex("^([a-fA-F0-9]{64})[ *](.+?)\\s*$").matchEntire(line) ?: return@mapNotNull null
+            val listedName = match.groupValues[2].trimStart().removePrefix("./")
+            if (listedName == fileName) match.groupValues[1].lowercase() else null
+        }.toList()
+        require(matches.size == 1) { "Checksum for $fileName is missing or duplicated" }
+        return matches.single()
+    }
+
+    /** Validate and normalize a GitHub asset digest field when present. */
+    internal fun normalizeDigest(value: String?): String? {
+        if (value.isNullOrBlank()) return null
+        val digest = value.removePrefix("sha256:").lowercase()
+        require(digest.matches(Regex("[a-f0-9]{64}"))) { "Unsupported release asset digest" }
+        return digest
+    }
+
+    /** The release notes as plain text: comments gone, heading marks and emphasis dropped. */
+    fun plainNotes(markdown: String): String {
+        var text = markdown
+        while (true) {
+            val open = text.indexOf("<!--")
+            if (open < 0) break
+            val close = text.indexOf("-->", open + 4)
+            text = if (close < 0) text.substring(0, open) else text.substring(0, open) + text.substring(close + 3)
+        }
+        return text.lineSequence()
+            .map { line -> line.trimEnd().trimStart('#').let { if (it.length < line.trimEnd().length) it.trimStart() else it } }
+            .map { it.replace("**", "").replace("`", "") }
+            .joinToString("\n")
+            .replace("\n\n\n", "\n\n")
+            .trim()
+    }
+}
+}{2}
+            staged=${'
+        fileName.substringAfterLast('.', "").lowercase() in setOf("msi", "exe", "deb", "rpm", "dmg")
+
+    /** Hand a verified native installer to the OS package handler without invoking a shell. */
+    fun openSystemInstaller(file: File) {
+        require(file.isFile) { "Verified update package does not exist" }
+        require(canOpenSystemInstaller(file.name)) {
+            "This package format must be installed manually from the download folder"
+        }
+        require(java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
+            "The system installer is not available"
+        }
+        java.awt.Desktop.getDesktop().open(file)
+    }
+    /** Open the staging directory in the system file manager; never execute the package. */
+    fun openDownloadFolder(file: File) {
+        require(file.isFile) { "Verified update package does not exist" }
+        val parent = file.parentFile ?: error("Update package has no parent directory")
+        require(parent.isDirectory) { "Update staging directory does not exist" }
+        require(java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
+            "The system file manager is not available"
+        }
+        java.awt.Desktop.getDesktop().open(parent)
+    }
+    /** Commit a verified temporary file without sacrificing a previous verified package. */
+    internal fun commitVerifiedFile(temporary: File, target: File) {
+        require(temporary.parentFile == target.parentFile) { "Update files must share a directory" }
+        val directory = target.parentFile ?: error("Update target has no parent directory")
+        val backup = if (target.exists()) File.createTempFile("rustify-update-previous-", ".bak", directory) else null
+        if (backup != null && (!backup.delete() || !target.renameTo(backup))) {
+            error("Cannot preserve previous staged package")
+        }
+        if (!temporary.renameTo(target)) {
+            if (backup != null && !backup.renameTo(target)) {
+                error("Cannot finalize package and cannot restore previous verified package: ${backup.absolutePath}")
+            }
+            error("Cannot finalize verified package")
+        }
+        backup?.delete()
+    }
+
+    private fun isSafeAssetName(value: String): Boolean =
+        value.isNotBlank() && value != "." && value != ".." && value.matches(Regex("[A-Za-z0-9._+-]+"))
+
+    private fun isTrustedDownloadUrl(value: String): Boolean = runCatching {
+        val uri = java.net.URI(value)
+        uri.scheme == "https" && uri.host?.lowercase() in setOf(
+            "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"
+        )
+    }.getOrDefault(false)
+
+    private fun getText(url: String): String {
+        val request = Request.Builder().url(url).header("User-Agent", "Rustify-Updater").build()
+        client.newCall(request).execute().use { response ->
+            require(isTrustedDownloadUrl(response.request.url.toString())) { "Untrusted redirected checksum URL" }
+            if (!response.isSuccessful) error("Checksum manifest HTTP ${response.code}")
+            val bytes = response.body.byteStream().use { input ->
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(8 * 1024)
+                var total = 0
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    require(total <= MAX_MANIFEST_BYTES) { "Checksum manifest is too large" }
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray()
+            }
+            return bytes.toString(Charsets.UTF_8)
+        }
+    }
+
+    private const val MAX_MANIFEST_BYTES = 2 * 1024 * 1024
+    private const val MAX_DESKTOP_PACKAGE_BYTES = 2L * 1024L * 1024L * 1024L
+
+    /** Resolve exactly one GNU sha256sum entry for a safe asset basename. */
+    internal fun expectedSha256(manifest: String, fileName: String): String {
+        require(isSafeAssetName(fileName)) { "Invalid update asset name" }
+        val matches = manifest.lineSequence().mapNotNull { line ->
+            val match = Regex("^([a-fA-F0-9]{64})[ *](.+?)\\s*$").matchEntire(line) ?: return@mapNotNull null
+            val listedName = match.groupValues[2].trimStart().removePrefix("./")
+            if (listedName == fileName) match.groupValues[1].lowercase() else null
+        }.toList()
+        require(matches.size == 1) { "Checksum for $fileName is missing or duplicated" }
+        return matches.single()
+    }
+
+    /** Validate and normalize a GitHub asset digest field when present. */
+    internal fun normalizeDigest(value: String?): String? {
+        if (value.isNullOrBlank()) return null
+        val digest = value.removePrefix("sha256:").lowercase()
+        require(digest.matches(Regex("[a-f0-9]{64}"))) { "Unsupported release asset digest" }
+        return digest
+    }
+
+    /** The release notes as plain text: comments gone, heading marks and emphasis dropped. */
+    fun plainNotes(markdown: String): String {
+        var text = markdown
+        while (true) {
+            val open = text.indexOf("<!--")
+            if (open < 0) break
+            val close = text.indexOf("-->", open + 4)
+            text = if (close < 0) text.substring(0, open) else text.substring(0, open) + text.substring(close + 3)
+        }
+        return text.lineSequence()
+            .map { line -> line.trimEnd().trimStart('#').let { if (it.length < line.trimEnd().length) it.trimStart() else it } }
+            .map { it.replace("**", "").replace("`", "") }
+            .joinToString("\n")
+            .replace("\n\n\n", "\n\n")
+            .trim()
+    }
+}
+}{3}
+            backup="${'
+        fileName.substringAfterLast('.', "").lowercase() in setOf("msi", "exe", "deb", "rpm", "dmg")
+
+    /** Hand a verified native installer to the OS package handler without invoking a shell. */
+    fun openSystemInstaller(file: File) {
+        require(file.isFile) { "Verified update package does not exist" }
+        require(canOpenSystemInstaller(file.name)) {
+            "This package format must be installed manually from the download folder"
+        }
+        require(java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
+            "The system installer is not available"
+        }
+        java.awt.Desktop.getDesktop().open(file)
+    }
+    /** Open the staging directory in the system file manager; never execute the package. */
+    fun openDownloadFolder(file: File) {
+        require(file.isFile) { "Verified update package does not exist" }
+        val parent = file.parentFile ?: error("Update package has no parent directory")
+        require(parent.isDirectory) { "Update staging directory does not exist" }
+        require(java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
+            "The system file manager is not available"
+        }
+        java.awt.Desktop.getDesktop().open(parent)
+    }
+    /** Commit a verified temporary file without sacrificing a previous verified package. */
+    internal fun commitVerifiedFile(temporary: File, target: File) {
+        require(temporary.parentFile == target.parentFile) { "Update files must share a directory" }
+        val directory = target.parentFile ?: error("Update target has no parent directory")
+        val backup = if (target.exists()) File.createTempFile("rustify-update-previous-", ".bak", directory) else null
+        if (backup != null && (!backup.delete() || !target.renameTo(backup))) {
+            error("Cannot preserve previous staged package")
+        }
+        if (!temporary.renameTo(target)) {
+            if (backup != null && !backup.renameTo(target)) {
+                error("Cannot finalize package and cannot restore previous verified package: ${backup.absolutePath}")
+            }
+            error("Cannot finalize verified package")
+        }
+        backup?.delete()
+    }
+
+    private fun isSafeAssetName(value: String): Boolean =
+        value.isNotBlank() && value != "." && value != ".." && value.matches(Regex("[A-Za-z0-9._+-]+"))
+
+    private fun isTrustedDownloadUrl(value: String): Boolean = runCatching {
+        val uri = java.net.URI(value)
+        uri.scheme == "https" && uri.host?.lowercase() in setOf(
+            "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"
+        )
+    }.getOrDefault(false)
+
+    private fun getText(url: String): String {
+        val request = Request.Builder().url(url).header("User-Agent", "Rustify-Updater").build()
+        client.newCall(request).execute().use { response ->
+            require(isTrustedDownloadUrl(response.request.url.toString())) { "Untrusted redirected checksum URL" }
+            if (!response.isSuccessful) error("Checksum manifest HTTP ${response.code}")
+            val bytes = response.body.byteStream().use { input ->
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(8 * 1024)
+                var total = 0
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    require(total <= MAX_MANIFEST_BYTES) { "Checksum manifest is too large" }
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray()
+            }
+            return bytes.toString(Charsets.UTF_8)
+        }
+    }
+
+    private const val MAX_MANIFEST_BYTES = 2 * 1024 * 1024
+    private const val MAX_DESKTOP_PACKAGE_BYTES = 2L * 1024L * 1024L * 1024L
+
+    /** Resolve exactly one GNU sha256sum entry for a safe asset basename. */
+    internal fun expectedSha256(manifest: String, fileName: String): String {
+        require(isSafeAssetName(fileName)) { "Invalid update asset name" }
+        val matches = manifest.lineSequence().mapNotNull { line ->
+            val match = Regex("^([a-fA-F0-9]{64})[ *](.+?)\\s*$").matchEntire(line) ?: return@mapNotNull null
+            val listedName = match.groupValues[2].trimStart().removePrefix("./")
+            if (listedName == fileName) match.groupValues[1].lowercase() else null
+        }.toList()
+        require(matches.size == 1) { "Checksum for $fileName is missing or duplicated" }
+        return matches.single()
+    }
+
+    /** Validate and normalize a GitHub asset digest field when present. */
+    internal fun normalizeDigest(value: String?): String? {
+        if (value.isNullOrBlank()) return null
+        val digest = value.removePrefix("sha256:").lowercase()
+        require(digest.matches(Regex("[a-f0-9]{64}"))) { "Unsupported release asset digest" }
+        return digest
+    }
+
+    /** The release notes as plain text: comments gone, heading marks and emphasis dropped. */
+    fun plainNotes(markdown: String): String {
+        var text = markdown
+        while (true) {
+            val open = text.indexOf("<!--")
+            if (open < 0) break
+            val close = text.indexOf("-->", open + 4)
+            text = if (close < 0) text.substring(0, open) else text.substring(0, open) + text.substring(close + 3)
+        }
+        return text.lineSequence()
+            .map { line -> line.trimEnd().trimStart('#').let { if (it.length < line.trimEnd().length) it.trimStart() else it } }
+            .map { it.replace("**", "").replace("`", "") }
+            .joinToString("\n")
+            .replace("\n\n\n", "\n\n")
+            .trim()
+    }
+}
+}target.rustify-backup"
+            attempt=0
+            while kill -0 "${'
+        fileName.substringAfterLast('.', "").lowercase() in setOf("msi", "exe", "deb", "rpm", "dmg")
+
+    /** Hand a verified native installer to the OS package handler without invoking a shell. */
+    fun openSystemInstaller(file: File) {
+        require(file.isFile) { "Verified update package does not exist" }
+        require(canOpenSystemInstaller(file.name)) {
+            "This package format must be installed manually from the download folder"
+        }
+        require(java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
+            "The system installer is not available"
+        }
+        java.awt.Desktop.getDesktop().open(file)
+    }
+    /** Open the staging directory in the system file manager; never execute the package. */
+    fun openDownloadFolder(file: File) {
+        require(file.isFile) { "Verified update package does not exist" }
+        val parent = file.parentFile ?: error("Update package has no parent directory")
+        require(parent.isDirectory) { "Update staging directory does not exist" }
+        require(java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
+            "The system file manager is not available"
+        }
+        java.awt.Desktop.getDesktop().open(parent)
+    }
+    /** Commit a verified temporary file without sacrificing a previous verified package. */
+    internal fun commitVerifiedFile(temporary: File, target: File) {
+        require(temporary.parentFile == target.parentFile) { "Update files must share a directory" }
+        val directory = target.parentFile ?: error("Update target has no parent directory")
+        val backup = if (target.exists()) File.createTempFile("rustify-update-previous-", ".bak", directory) else null
+        if (backup != null && (!backup.delete() || !target.renameTo(backup))) {
+            error("Cannot preserve previous staged package")
+        }
+        if (!temporary.renameTo(target)) {
+            if (backup != null && !backup.renameTo(target)) {
+                error("Cannot finalize package and cannot restore previous verified package: ${backup.absolutePath}")
+            }
+            error("Cannot finalize verified package")
+        }
+        backup?.delete()
+    }
+
+    private fun isSafeAssetName(value: String): Boolean =
+        value.isNotBlank() && value != "." && value != ".." && value.matches(Regex("[A-Za-z0-9._+-]+"))
+
+    private fun isTrustedDownloadUrl(value: String): Boolean = runCatching {
+        val uri = java.net.URI(value)
+        uri.scheme == "https" && uri.host?.lowercase() in setOf(
+            "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"
+        )
+    }.getOrDefault(false)
+
+    private fun getText(url: String): String {
+        val request = Request.Builder().url(url).header("User-Agent", "Rustify-Updater").build()
+        client.newCall(request).execute().use { response ->
+            require(isTrustedDownloadUrl(response.request.url.toString())) { "Untrusted redirected checksum URL" }
+            if (!response.isSuccessful) error("Checksum manifest HTTP ${response.code}")
+            val bytes = response.body.byteStream().use { input ->
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(8 * 1024)
+                var total = 0
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    require(total <= MAX_MANIFEST_BYTES) { "Checksum manifest is too large" }
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray()
+            }
+            return bytes.toString(Charsets.UTF_8)
+        }
+    }
+
+    private const val MAX_MANIFEST_BYTES = 2 * 1024 * 1024
+    private const val MAX_DESKTOP_PACKAGE_BYTES = 2L * 1024L * 1024L * 1024L
+
+    /** Resolve exactly one GNU sha256sum entry for a safe asset basename. */
+    internal fun expectedSha256(manifest: String, fileName: String): String {
+        require(isSafeAssetName(fileName)) { "Invalid update asset name" }
+        val matches = manifest.lineSequence().mapNotNull { line ->
+            val match = Regex("^([a-fA-F0-9]{64})[ *](.+?)\\s*$").matchEntire(line) ?: return@mapNotNull null
+            val listedName = match.groupValues[2].trimStart().removePrefix("./")
+            if (listedName == fileName) match.groupValues[1].lowercase() else null
+        }.toList()
+        require(matches.size == 1) { "Checksum for $fileName is missing or duplicated" }
+        return matches.single()
+    }
+
+    /** Validate and normalize a GitHub asset digest field when present. */
+    internal fun normalizeDigest(value: String?): String? {
+        if (value.isNullOrBlank()) return null
+        val digest = value.removePrefix("sha256:").lowercase()
+        require(digest.matches(Regex("[a-f0-9]{64}"))) { "Unsupported release asset digest" }
+        return digest
+    }
+
+    /** The release notes as plain text: comments gone, heading marks and emphasis dropped. */
+    fun plainNotes(markdown: String): String {
+        var text = markdown
+        while (true) {
+            val open = text.indexOf("<!--")
+            if (open < 0) break
+            val close = text.indexOf("-->", open + 4)
+            text = if (close < 0) text.substring(0, open) else text.substring(0, open) + text.substring(close + 3)
+        }
+        return text.lineSequence()
+            .map { line -> line.trimEnd().trimStart('#').let { if (it.length < line.trimEnd().length) it.trimStart() else it } }
+            .map { it.replace("**", "").replace("`", "") }
+            .joinToString("\n")
+            .replace("\n\n\n", "\n\n")
+            .trim()
+    }
+}
+}pid" 2>/dev/null; do
+              attempt=${'
+        fileName.substringAfterLast('.', "").lowercase() in setOf("msi", "exe", "deb", "rpm", "dmg")
+
+    /** Hand a verified native installer to the OS package handler without invoking a shell. */
+    fun openSystemInstaller(file: File) {
+        require(file.isFile) { "Verified update package does not exist" }
+        require(canOpenSystemInstaller(file.name)) {
+            "This package format must be installed manually from the download folder"
+        }
+        require(java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
+            "The system installer is not available"
+        }
+        java.awt.Desktop.getDesktop().open(file)
+    }
+    /** Open the staging directory in the system file manager; never execute the package. */
+    fun openDownloadFolder(file: File) {
+        require(file.isFile) { "Verified update package does not exist" }
+        val parent = file.parentFile ?: error("Update package has no parent directory")
+        require(parent.isDirectory) { "Update staging directory does not exist" }
+        require(java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
+            "The system file manager is not available"
+        }
+        java.awt.Desktop.getDesktop().open(parent)
+    }
+    /** Commit a verified temporary file without sacrificing a previous verified package. */
+    internal fun commitVerifiedFile(temporary: File, target: File) {
+        require(temporary.parentFile == target.parentFile) { "Update files must share a directory" }
+        val directory = target.parentFile ?: error("Update target has no parent directory")
+        val backup = if (target.exists()) File.createTempFile("rustify-update-previous-", ".bak", directory) else null
+        if (backup != null && (!backup.delete() || !target.renameTo(backup))) {
+            error("Cannot preserve previous staged package")
+        }
+        if (!temporary.renameTo(target)) {
+            if (backup != null && !backup.renameTo(target)) {
+                error("Cannot finalize package and cannot restore previous verified package: ${backup.absolutePath}")
+            }
+            error("Cannot finalize verified package")
+        }
+        backup?.delete()
+    }
+
+    private fun isSafeAssetName(value: String): Boolean =
+        value.isNotBlank() && value != "." && value != ".." && value.matches(Regex("[A-Za-z0-9._+-]+"))
+
+    private fun isTrustedDownloadUrl(value: String): Boolean = runCatching {
+        val uri = java.net.URI(value)
+        uri.scheme == "https" && uri.host?.lowercase() in setOf(
+            "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"
+        )
+    }.getOrDefault(false)
+
+    private fun getText(url: String): String {
+        val request = Request.Builder().url(url).header("User-Agent", "Rustify-Updater").build()
+        client.newCall(request).execute().use { response ->
+            require(isTrustedDownloadUrl(response.request.url.toString())) { "Untrusted redirected checksum URL" }
+            if (!response.isSuccessful) error("Checksum manifest HTTP ${response.code}")
+            val bytes = response.body.byteStream().use { input ->
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(8 * 1024)
+                var total = 0
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    require(total <= MAX_MANIFEST_BYTES) { "Checksum manifest is too large" }
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray()
+            }
+            return bytes.toString(Charsets.UTF_8)
+        }
+    }
+
+    private const val MAX_MANIFEST_BYTES = 2 * 1024 * 1024
+    private const val MAX_DESKTOP_PACKAGE_BYTES = 2L * 1024L * 1024L * 1024L
+
+    /** Resolve exactly one GNU sha256sum entry for a safe asset basename. */
+    internal fun expectedSha256(manifest: String, fileName: String): String {
+        require(isSafeAssetName(fileName)) { "Invalid update asset name" }
+        val matches = manifest.lineSequence().mapNotNull { line ->
+            val match = Regex("^([a-fA-F0-9]{64})[ *](.+?)\\s*$").matchEntire(line) ?: return@mapNotNull null
+            val listedName = match.groupValues[2].trimStart().removePrefix("./")
+            if (listedName == fileName) match.groupValues[1].lowercase() else null
+        }.toList()
+        require(matches.size == 1) { "Checksum for $fileName is missing or duplicated" }
+        return matches.single()
+    }
+
+    /** Validate and normalize a GitHub asset digest field when present. */
+    internal fun normalizeDigest(value: String?): String? {
+        if (value.isNullOrBlank()) return null
+        val digest = value.removePrefix("sha256:").lowercase()
+        require(digest.matches(Regex("[a-f0-9]{64}"))) { "Unsupported release asset digest" }
+        return digest
+    }
+
+    /** The release notes as plain text: comments gone, heading marks and emphasis dropped. */
+    fun plainNotes(markdown: String): String {
+        var text = markdown
+        while (true) {
+            val open = text.indexOf("<!--")
+            if (open < 0) break
+            val close = text.indexOf("-->", open + 4)
+            text = if (close < 0) text.substring(0, open) else text.substring(0, open) + text.substring(close + 3)
+        }
+        return text.lineSequence()
+            .map { line -> line.trimEnd().trimStart('#').let { if (it.length < line.trimEnd().length) it.trimStart() else it } }
+            .map { it.replace("**", "").replace("`", "") }
+            .joinToString("\n")
+            .replace("\n\n\n", "\n\n")
+            .trim()
+    }
+}
+}((attempt + 1))
+              [ "${'
+        fileName.substringAfterLast('.', "").lowercase() in setOf("msi", "exe", "deb", "rpm", "dmg")
+
+    /** Hand a verified native installer to the OS package handler without invoking a shell. */
+    fun openSystemInstaller(file: File) {
+        require(file.isFile) { "Verified update package does not exist" }
+        require(canOpenSystemInstaller(file.name)) {
+            "This package format must be installed manually from the download folder"
+        }
+        require(java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
+            "The system installer is not available"
+        }
+        java.awt.Desktop.getDesktop().open(file)
+    }
+    /** Open the staging directory in the system file manager; never execute the package. */
+    fun openDownloadFolder(file: File) {
+        require(file.isFile) { "Verified update package does not exist" }
+        val parent = file.parentFile ?: error("Update package has no parent directory")
+        require(parent.isDirectory) { "Update staging directory does not exist" }
+        require(java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
+            "The system file manager is not available"
+        }
+        java.awt.Desktop.getDesktop().open(parent)
+    }
+    /** Commit a verified temporary file without sacrificing a previous verified package. */
+    internal fun commitVerifiedFile(temporary: File, target: File) {
+        require(temporary.parentFile == target.parentFile) { "Update files must share a directory" }
+        val directory = target.parentFile ?: error("Update target has no parent directory")
+        val backup = if (target.exists()) File.createTempFile("rustify-update-previous-", ".bak", directory) else null
+        if (backup != null && (!backup.delete() || !target.renameTo(backup))) {
+            error("Cannot preserve previous staged package")
+        }
+        if (!temporary.renameTo(target)) {
+            if (backup != null && !backup.renameTo(target)) {
+                error("Cannot finalize package and cannot restore previous verified package: ${backup.absolutePath}")
+            }
+            error("Cannot finalize verified package")
+        }
+        backup?.delete()
+    }
+
+    private fun isSafeAssetName(value: String): Boolean =
+        value.isNotBlank() && value != "." && value != ".." && value.matches(Regex("[A-Za-z0-9._+-]+"))
+
+    private fun isTrustedDownloadUrl(value: String): Boolean = runCatching {
+        val uri = java.net.URI(value)
+        uri.scheme == "https" && uri.host?.lowercase() in setOf(
+            "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"
+        )
+    }.getOrDefault(false)
+
+    private fun getText(url: String): String {
+        val request = Request.Builder().url(url).header("User-Agent", "Rustify-Updater").build()
+        client.newCall(request).execute().use { response ->
+            require(isTrustedDownloadUrl(response.request.url.toString())) { "Untrusted redirected checksum URL" }
+            if (!response.isSuccessful) error("Checksum manifest HTTP ${response.code}")
+            val bytes = response.body.byteStream().use { input ->
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(8 * 1024)
+                var total = 0
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    require(total <= MAX_MANIFEST_BYTES) { "Checksum manifest is too large" }
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray()
+            }
+            return bytes.toString(Charsets.UTF_8)
+        }
+    }
+
+    private const val MAX_MANIFEST_BYTES = 2 * 1024 * 1024
+    private const val MAX_DESKTOP_PACKAGE_BYTES = 2L * 1024L * 1024L * 1024L
+
+    /** Resolve exactly one GNU sha256sum entry for a safe asset basename. */
+    internal fun expectedSha256(manifest: String, fileName: String): String {
+        require(isSafeAssetName(fileName)) { "Invalid update asset name" }
+        val matches = manifest.lineSequence().mapNotNull { line ->
+            val match = Regex("^([a-fA-F0-9]{64})[ *](.+?)\\s*$").matchEntire(line) ?: return@mapNotNull null
+            val listedName = match.groupValues[2].trimStart().removePrefix("./")
+            if (listedName == fileName) match.groupValues[1].lowercase() else null
+        }.toList()
+        require(matches.size == 1) { "Checksum for $fileName is missing or duplicated" }
+        return matches.single()
+    }
+
+    /** Validate and normalize a GitHub asset digest field when present. */
+    internal fun normalizeDigest(value: String?): String? {
+        if (value.isNullOrBlank()) return null
+        val digest = value.removePrefix("sha256:").lowercase()
+        require(digest.matches(Regex("[a-f0-9]{64}"))) { "Unsupported release asset digest" }
+        return digest
+    }
+
+    /** The release notes as plain text: comments gone, heading marks and emphasis dropped. */
+    fun plainNotes(markdown: String): String {
+        var text = markdown
+        while (true) {
+            val open = text.indexOf("<!--")
+            if (open < 0) break
+            val close = text.indexOf("-->", open + 4)
+            text = if (close < 0) text.substring(0, open) else text.substring(0, open) + text.substring(close + 3)
+        }
+        return text.lineSequence()
+            .map { line -> line.trimEnd().trimStart('#').let { if (it.length < line.trimEnd().length) it.trimStart() else it } }
+            .map { it.replace("**", "").replace("`", "") }
+            .joinToString("\n")
+            .replace("\n\n\n", "\n\n")
+            .trim()
+    }
+}
+}attempt" -lt 600 ] || exit 20
+              sleep 1
+            done
+            rm -f "${'
+        fileName.substringAfterLast('.', "").lowercase() in setOf("msi", "exe", "deb", "rpm", "dmg")
+
+    /** Hand a verified native installer to the OS package handler without invoking a shell. */
+    fun openSystemInstaller(file: File) {
+        require(file.isFile) { "Verified update package does not exist" }
+        require(canOpenSystemInstaller(file.name)) {
+            "This package format must be installed manually from the download folder"
+        }
+        require(java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
+            "The system installer is not available"
+        }
+        java.awt.Desktop.getDesktop().open(file)
+    }
+    /** Open the staging directory in the system file manager; never execute the package. */
+    fun openDownloadFolder(file: File) {
+        require(file.isFile) { "Verified update package does not exist" }
+        val parent = file.parentFile ?: error("Update package has no parent directory")
+        require(parent.isDirectory) { "Update staging directory does not exist" }
+        require(java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
+            "The system file manager is not available"
+        }
+        java.awt.Desktop.getDesktop().open(parent)
+    }
+    /** Commit a verified temporary file without sacrificing a previous verified package. */
+    internal fun commitVerifiedFile(temporary: File, target: File) {
+        require(temporary.parentFile == target.parentFile) { "Update files must share a directory" }
+        val directory = target.parentFile ?: error("Update target has no parent directory")
+        val backup = if (target.exists()) File.createTempFile("rustify-update-previous-", ".bak", directory) else null
+        if (backup != null && (!backup.delete() || !target.renameTo(backup))) {
+            error("Cannot preserve previous staged package")
+        }
+        if (!temporary.renameTo(target)) {
+            if (backup != null && !backup.renameTo(target)) {
+                error("Cannot finalize package and cannot restore previous verified package: ${backup.absolutePath}")
+            }
+            error("Cannot finalize verified package")
+        }
+        backup?.delete()
+    }
+
+    private fun isSafeAssetName(value: String): Boolean =
+        value.isNotBlank() && value != "." && value != ".." && value.matches(Regex("[A-Za-z0-9._+-]+"))
+
+    private fun isTrustedDownloadUrl(value: String): Boolean = runCatching {
+        val uri = java.net.URI(value)
+        uri.scheme == "https" && uri.host?.lowercase() in setOf(
+            "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"
+        )
+    }.getOrDefault(false)
+
+    private fun getText(url: String): String {
+        val request = Request.Builder().url(url).header("User-Agent", "Rustify-Updater").build()
+        client.newCall(request).execute().use { response ->
+            require(isTrustedDownloadUrl(response.request.url.toString())) { "Untrusted redirected checksum URL" }
+            if (!response.isSuccessful) error("Checksum manifest HTTP ${response.code}")
+            val bytes = response.body.byteStream().use { input ->
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(8 * 1024)
+                var total = 0
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    require(total <= MAX_MANIFEST_BYTES) { "Checksum manifest is too large" }
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray()
+            }
+            return bytes.toString(Charsets.UTF_8)
+        }
+    }
+
+    private const val MAX_MANIFEST_BYTES = 2 * 1024 * 1024
+    private const val MAX_DESKTOP_PACKAGE_BYTES = 2L * 1024L * 1024L * 1024L
+
+    /** Resolve exactly one GNU sha256sum entry for a safe asset basename. */
+    internal fun expectedSha256(manifest: String, fileName: String): String {
+        require(isSafeAssetName(fileName)) { "Invalid update asset name" }
+        val matches = manifest.lineSequence().mapNotNull { line ->
+            val match = Regex("^([a-fA-F0-9]{64})[ *](.+?)\\s*$").matchEntire(line) ?: return@mapNotNull null
+            val listedName = match.groupValues[2].trimStart().removePrefix("./")
+            if (listedName == fileName) match.groupValues[1].lowercase() else null
+        }.toList()
+        require(matches.size == 1) { "Checksum for $fileName is missing or duplicated" }
+        return matches.single()
+    }
+
+    /** Validate and normalize a GitHub asset digest field when present. */
+    internal fun normalizeDigest(value: String?): String? {
+        if (value.isNullOrBlank()) return null
+        val digest = value.removePrefix("sha256:").lowercase()
+        require(digest.matches(Regex("[a-f0-9]{64}"))) { "Unsupported release asset digest" }
+        return digest
+    }
+
+    /** The release notes as plain text: comments gone, heading marks and emphasis dropped. */
+    fun plainNotes(markdown: String): String {
+        var text = markdown
+        while (true) {
+            val open = text.indexOf("<!--")
+            if (open < 0) break
+            val close = text.indexOf("-->", open + 4)
+            text = if (close < 0) text.substring(0, open) else text.substring(0, open) + text.substring(close + 3)
+        }
+        return text.lineSequence()
+            .map { line -> line.trimEnd().trimStart('#').let { if (it.length < line.trimEnd().length) it.trimStart() else it } }
+            .map { it.replace("**", "").replace("`", "") }
+            .joinToString("\n")
+            .replace("\n\n\n", "\n\n")
+            .trim()
+    }
+}
+}backup"
+            cp -p "${'
+        fileName.substringAfterLast('.', "").lowercase() in setOf("msi", "exe", "deb", "rpm", "dmg")
+
+    /** Hand a verified native installer to the OS package handler without invoking a shell. */
+    fun openSystemInstaller(file: File) {
+        require(file.isFile) { "Verified update package does not exist" }
+        require(canOpenSystemInstaller(file.name)) {
+            "This package format must be installed manually from the download folder"
+        }
+        require(java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
+            "The system installer is not available"
+        }
+        java.awt.Desktop.getDesktop().open(file)
+    }
+    /** Open the staging directory in the system file manager; never execute the package. */
+    fun openDownloadFolder(file: File) {
+        require(file.isFile) { "Verified update package does not exist" }
+        val parent = file.parentFile ?: error("Update package has no parent directory")
+        require(parent.isDirectory) { "Update staging directory does not exist" }
+        require(java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
+            "The system file manager is not available"
+        }
+        java.awt.Desktop.getDesktop().open(parent)
+    }
+    /** Commit a verified temporary file without sacrificing a previous verified package. */
+    internal fun commitVerifiedFile(temporary: File, target: File) {
+        require(temporary.parentFile == target.parentFile) { "Update files must share a directory" }
+        val directory = target.parentFile ?: error("Update target has no parent directory")
+        val backup = if (target.exists()) File.createTempFile("rustify-update-previous-", ".bak", directory) else null
+        if (backup != null && (!backup.delete() || !target.renameTo(backup))) {
+            error("Cannot preserve previous staged package")
+        }
+        if (!temporary.renameTo(target)) {
+            if (backup != null && !backup.renameTo(target)) {
+                error("Cannot finalize package and cannot restore previous verified package: ${backup.absolutePath}")
+            }
+            error("Cannot finalize verified package")
+        }
+        backup?.delete()
+    }
+
+    private fun isSafeAssetName(value: String): Boolean =
+        value.isNotBlank() && value != "." && value != ".." && value.matches(Regex("[A-Za-z0-9._+-]+"))
+
+    private fun isTrustedDownloadUrl(value: String): Boolean = runCatching {
+        val uri = java.net.URI(value)
+        uri.scheme == "https" && uri.host?.lowercase() in setOf(
+            "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"
+        )
+    }.getOrDefault(false)
+
+    private fun getText(url: String): String {
+        val request = Request.Builder().url(url).header("User-Agent", "Rustify-Updater").build()
+        client.newCall(request).execute().use { response ->
+            require(isTrustedDownloadUrl(response.request.url.toString())) { "Untrusted redirected checksum URL" }
+            if (!response.isSuccessful) error("Checksum manifest HTTP ${response.code}")
+            val bytes = response.body.byteStream().use { input ->
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(8 * 1024)
+                var total = 0
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    require(total <= MAX_MANIFEST_BYTES) { "Checksum manifest is too large" }
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray()
+            }
+            return bytes.toString(Charsets.UTF_8)
+        }
+    }
+
+    private const val MAX_MANIFEST_BYTES = 2 * 1024 * 1024
+    private const val MAX_DESKTOP_PACKAGE_BYTES = 2L * 1024L * 1024L * 1024L
+
+    /** Resolve exactly one GNU sha256sum entry for a safe asset basename. */
+    internal fun expectedSha256(manifest: String, fileName: String): String {
+        require(isSafeAssetName(fileName)) { "Invalid update asset name" }
+        val matches = manifest.lineSequence().mapNotNull { line ->
+            val match = Regex("^([a-fA-F0-9]{64})[ *](.+?)\\s*$").matchEntire(line) ?: return@mapNotNull null
+            val listedName = match.groupValues[2].trimStart().removePrefix("./")
+            if (listedName == fileName) match.groupValues[1].lowercase() else null
+        }.toList()
+        require(matches.size == 1) { "Checksum for $fileName is missing or duplicated" }
+        return matches.single()
+    }
+
+    /** Validate and normalize a GitHub asset digest field when present. */
+    internal fun normalizeDigest(value: String?): String? {
+        if (value.isNullOrBlank()) return null
+        val digest = value.removePrefix("sha256:").lowercase()
+        require(digest.matches(Regex("[a-f0-9]{64}"))) { "Unsupported release asset digest" }
+        return digest
+    }
+
+    /** The release notes as plain text: comments gone, heading marks and emphasis dropped. */
+    fun plainNotes(markdown: String): String {
+        var text = markdown
+        while (true) {
+            val open = text.indexOf("<!--")
+            if (open < 0) break
+            val close = text.indexOf("-->", open + 4)
+            text = if (close < 0) text.substring(0, open) else text.substring(0, open) + text.substring(close + 3)
+        }
+        return text.lineSequence()
+            .map { line -> line.trimEnd().trimStart('#').let { if (it.length < line.trimEnd().length) it.trimStart() else it } }
+            .map { it.replace("**", "").replace("`", "") }
+            .joinToString("\n")
+            .replace("\n\n\n", "\n\n")
+            .trim()
+    }
+}
+}target" "${'
+        fileName.substringAfterLast('.', "").lowercase() in setOf("msi", "exe", "deb", "rpm", "dmg")
+
+    /** Hand a verified native installer to the OS package handler without invoking a shell. */
+    fun openSystemInstaller(file: File) {
+        require(file.isFile) { "Verified update package does not exist" }
+        require(canOpenSystemInstaller(file.name)) {
+            "This package format must be installed manually from the download folder"
+        }
+        require(java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
+            "The system installer is not available"
+        }
+        java.awt.Desktop.getDesktop().open(file)
+    }
+    /** Open the staging directory in the system file manager; never execute the package. */
+    fun openDownloadFolder(file: File) {
+        require(file.isFile) { "Verified update package does not exist" }
+        val parent = file.parentFile ?: error("Update package has no parent directory")
+        require(parent.isDirectory) { "Update staging directory does not exist" }
+        require(java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
+            "The system file manager is not available"
+        }
+        java.awt.Desktop.getDesktop().open(parent)
+    }
+    /** Commit a verified temporary file without sacrificing a previous verified package. */
+    internal fun commitVerifiedFile(temporary: File, target: File) {
+        require(temporary.parentFile == target.parentFile) { "Update files must share a directory" }
+        val directory = target.parentFile ?: error("Update target has no parent directory")
+        val backup = if (target.exists()) File.createTempFile("rustify-update-previous-", ".bak", directory) else null
+        if (backup != null && (!backup.delete() || !target.renameTo(backup))) {
+            error("Cannot preserve previous staged package")
+        }
+        if (!temporary.renameTo(target)) {
+            if (backup != null && !backup.renameTo(target)) {
+                error("Cannot finalize package and cannot restore previous verified package: ${backup.absolutePath}")
+            }
+            error("Cannot finalize verified package")
+        }
+        backup?.delete()
+    }
+
+    private fun isSafeAssetName(value: String): Boolean =
+        value.isNotBlank() && value != "." && value != ".." && value.matches(Regex("[A-Za-z0-9._+-]+"))
+
+    private fun isTrustedDownloadUrl(value: String): Boolean = runCatching {
+        val uri = java.net.URI(value)
+        uri.scheme == "https" && uri.host?.lowercase() in setOf(
+            "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"
+        )
+    }.getOrDefault(false)
+
+    private fun getText(url: String): String {
+        val request = Request.Builder().url(url).header("User-Agent", "Rustify-Updater").build()
+        client.newCall(request).execute().use { response ->
+            require(isTrustedDownloadUrl(response.request.url.toString())) { "Untrusted redirected checksum URL" }
+            if (!response.isSuccessful) error("Checksum manifest HTTP ${response.code}")
+            val bytes = response.body.byteStream().use { input ->
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(8 * 1024)
+                var total = 0
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    require(total <= MAX_MANIFEST_BYTES) { "Checksum manifest is too large" }
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray()
+            }
+            return bytes.toString(Charsets.UTF_8)
+        }
+    }
+
+    private const val MAX_MANIFEST_BYTES = 2 * 1024 * 1024
+    private const val MAX_DESKTOP_PACKAGE_BYTES = 2L * 1024L * 1024L * 1024L
+
+    /** Resolve exactly one GNU sha256sum entry for a safe asset basename. */
+    internal fun expectedSha256(manifest: String, fileName: String): String {
+        require(isSafeAssetName(fileName)) { "Invalid update asset name" }
+        val matches = manifest.lineSequence().mapNotNull { line ->
+            val match = Regex("^([a-fA-F0-9]{64})[ *](.+?)\\s*$").matchEntire(line) ?: return@mapNotNull null
+            val listedName = match.groupValues[2].trimStart().removePrefix("./")
+            if (listedName == fileName) match.groupValues[1].lowercase() else null
+        }.toList()
+        require(matches.size == 1) { "Checksum for $fileName is missing or duplicated" }
+        return matches.single()
+    }
+
+    /** Validate and normalize a GitHub asset digest field when present. */
+    internal fun normalizeDigest(value: String?): String? {
+        if (value.isNullOrBlank()) return null
+        val digest = value.removePrefix("sha256:").lowercase()
+        require(digest.matches(Regex("[a-f0-9]{64}"))) { "Unsupported release asset digest" }
+        return digest
+    }
+
+    /** The release notes as plain text: comments gone, heading marks and emphasis dropped. */
+    fun plainNotes(markdown: String): String {
+        var text = markdown
+        while (true) {
+            val open = text.indexOf("<!--")
+            if (open < 0) break
+            val close = text.indexOf("-->", open + 4)
+            text = if (close < 0) text.substring(0, open) else text.substring(0, open) + text.substring(close + 3)
+        }
+        return text.lineSequence()
+            .map { line -> line.trimEnd().trimStart('#').let { if (it.length < line.trimEnd().length) it.trimStart() else it } }
+            .map { it.replace("**", "").replace("`", "") }
+            .joinToString("\n")
+            .replace("\n\n\n", "\n\n")
+            .trim()
+    }
+}
+}backup"
+            if ! mv -f "${'
+        fileName.substringAfterLast('.', "").lowercase() in setOf("msi", "exe", "deb", "rpm", "dmg")
+
+    /** Hand a verified native installer to the OS package handler without invoking a shell. */
+    fun openSystemInstaller(file: File) {
+        require(file.isFile) { "Verified update package does not exist" }
+        require(canOpenSystemInstaller(file.name)) {
+            "This package format must be installed manually from the download folder"
+        }
+        require(java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
+            "The system installer is not available"
+        }
+        java.awt.Desktop.getDesktop().open(file)
+    }
+    /** Open the staging directory in the system file manager; never execute the package. */
+    fun openDownloadFolder(file: File) {
+        require(file.isFile) { "Verified update package does not exist" }
+        val parent = file.parentFile ?: error("Update package has no parent directory")
+        require(parent.isDirectory) { "Update staging directory does not exist" }
+        require(java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
+            "The system file manager is not available"
+        }
+        java.awt.Desktop.getDesktop().open(parent)
+    }
+    /** Commit a verified temporary file without sacrificing a previous verified package. */
+    internal fun commitVerifiedFile(temporary: File, target: File) {
+        require(temporary.parentFile == target.parentFile) { "Update files must share a directory" }
+        val directory = target.parentFile ?: error("Update target has no parent directory")
+        val backup = if (target.exists()) File.createTempFile("rustify-update-previous-", ".bak", directory) else null
+        if (backup != null && (!backup.delete() || !target.renameTo(backup))) {
+            error("Cannot preserve previous staged package")
+        }
+        if (!temporary.renameTo(target)) {
+            if (backup != null && !backup.renameTo(target)) {
+                error("Cannot finalize package and cannot restore previous verified package: ${backup.absolutePath}")
+            }
+            error("Cannot finalize verified package")
+        }
+        backup?.delete()
+    }
+
+    private fun isSafeAssetName(value: String): Boolean =
+        value.isNotBlank() && value != "." && value != ".." && value.matches(Regex("[A-Za-z0-9._+-]+"))
+
+    private fun isTrustedDownloadUrl(value: String): Boolean = runCatching {
+        val uri = java.net.URI(value)
+        uri.scheme == "https" && uri.host?.lowercase() in setOf(
+            "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"
+        )
+    }.getOrDefault(false)
+
+    private fun getText(url: String): String {
+        val request = Request.Builder().url(url).header("User-Agent", "Rustify-Updater").build()
+        client.newCall(request).execute().use { response ->
+            require(isTrustedDownloadUrl(response.request.url.toString())) { "Untrusted redirected checksum URL" }
+            if (!response.isSuccessful) error("Checksum manifest HTTP ${response.code}")
+            val bytes = response.body.byteStream().use { input ->
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(8 * 1024)
+                var total = 0
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    require(total <= MAX_MANIFEST_BYTES) { "Checksum manifest is too large" }
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray()
+            }
+            return bytes.toString(Charsets.UTF_8)
+        }
+    }
+
+    private const val MAX_MANIFEST_BYTES = 2 * 1024 * 1024
+    private const val MAX_DESKTOP_PACKAGE_BYTES = 2L * 1024L * 1024L * 1024L
+
+    /** Resolve exactly one GNU sha256sum entry for a safe asset basename. */
+    internal fun expectedSha256(manifest: String, fileName: String): String {
+        require(isSafeAssetName(fileName)) { "Invalid update asset name" }
+        val matches = manifest.lineSequence().mapNotNull { line ->
+            val match = Regex("^([a-fA-F0-9]{64})[ *](.+?)\\s*$").matchEntire(line) ?: return@mapNotNull null
+            val listedName = match.groupValues[2].trimStart().removePrefix("./")
+            if (listedName == fileName) match.groupValues[1].lowercase() else null
+        }.toList()
+        require(matches.size == 1) { "Checksum for $fileName is missing or duplicated" }
+        return matches.single()
+    }
+
+    /** Validate and normalize a GitHub asset digest field when present. */
+    internal fun normalizeDigest(value: String?): String? {
+        if (value.isNullOrBlank()) return null
+        val digest = value.removePrefix("sha256:").lowercase()
+        require(digest.matches(Regex("[a-f0-9]{64}"))) { "Unsupported release asset digest" }
+        return digest
+    }
+
+    /** The release notes as plain text: comments gone, heading marks and emphasis dropped. */
+    fun plainNotes(markdown: String): String {
+        var text = markdown
+        while (true) {
+            val open = text.indexOf("<!--")
+            if (open < 0) break
+            val close = text.indexOf("-->", open + 4)
+            text = if (close < 0) text.substring(0, open) else text.substring(0, open) + text.substring(close + 3)
+        }
+        return text.lineSequence()
+            .map { line -> line.trimEnd().trimStart('#').let { if (it.length < line.trimEnd().length) it.trimStart() else it } }
+            .map { it.replace("**", "").replace("`", "") }
+            .joinToString("\n")
+            .replace("\n\n\n", "\n\n")
+            .trim()
+    }
+}
+}staged" "${'
+        fileName.substringAfterLast('.', "").lowercase() in setOf("msi", "exe", "deb", "rpm", "dmg")
+
+    /** Hand a verified native installer to the OS package handler without invoking a shell. */
+    fun openSystemInstaller(file: File) {
+        require(file.isFile) { "Verified update package does not exist" }
+        require(canOpenSystemInstaller(file.name)) {
+            "This package format must be installed manually from the download folder"
+        }
+        require(java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
+            "The system installer is not available"
+        }
+        java.awt.Desktop.getDesktop().open(file)
+    }
+    /** Open the staging directory in the system file manager; never execute the package. */
+    fun openDownloadFolder(file: File) {
+        require(file.isFile) { "Verified update package does not exist" }
+        val parent = file.parentFile ?: error("Update package has no parent directory")
+        require(parent.isDirectory) { "Update staging directory does not exist" }
+        require(java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
+            "The system file manager is not available"
+        }
+        java.awt.Desktop.getDesktop().open(parent)
+    }
+    /** Commit a verified temporary file without sacrificing a previous verified package. */
+    internal fun commitVerifiedFile(temporary: File, target: File) {
+        require(temporary.parentFile == target.parentFile) { "Update files must share a directory" }
+        val directory = target.parentFile ?: error("Update target has no parent directory")
+        val backup = if (target.exists()) File.createTempFile("rustify-update-previous-", ".bak", directory) else null
+        if (backup != null && (!backup.delete() || !target.renameTo(backup))) {
+            error("Cannot preserve previous staged package")
+        }
+        if (!temporary.renameTo(target)) {
+            if (backup != null && !backup.renameTo(target)) {
+                error("Cannot finalize package and cannot restore previous verified package: ${backup.absolutePath}")
+            }
+            error("Cannot finalize verified package")
+        }
+        backup?.delete()
+    }
+
+    private fun isSafeAssetName(value: String): Boolean =
+        value.isNotBlank() && value != "." && value != ".." && value.matches(Regex("[A-Za-z0-9._+-]+"))
+
+    private fun isTrustedDownloadUrl(value: String): Boolean = runCatching {
+        val uri = java.net.URI(value)
+        uri.scheme == "https" && uri.host?.lowercase() in setOf(
+            "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"
+        )
+    }.getOrDefault(false)
+
+    private fun getText(url: String): String {
+        val request = Request.Builder().url(url).header("User-Agent", "Rustify-Updater").build()
+        client.newCall(request).execute().use { response ->
+            require(isTrustedDownloadUrl(response.request.url.toString())) { "Untrusted redirected checksum URL" }
+            if (!response.isSuccessful) error("Checksum manifest HTTP ${response.code}")
+            val bytes = response.body.byteStream().use { input ->
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(8 * 1024)
+                var total = 0
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    require(total <= MAX_MANIFEST_BYTES) { "Checksum manifest is too large" }
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray()
+            }
+            return bytes.toString(Charsets.UTF_8)
+        }
+    }
+
+    private const val MAX_MANIFEST_BYTES = 2 * 1024 * 1024
+    private const val MAX_DESKTOP_PACKAGE_BYTES = 2L * 1024L * 1024L * 1024L
+
+    /** Resolve exactly one GNU sha256sum entry for a safe asset basename. */
+    internal fun expectedSha256(manifest: String, fileName: String): String {
+        require(isSafeAssetName(fileName)) { "Invalid update asset name" }
+        val matches = manifest.lineSequence().mapNotNull { line ->
+            val match = Regex("^([a-fA-F0-9]{64})[ *](.+?)\\s*$").matchEntire(line) ?: return@mapNotNull null
+            val listedName = match.groupValues[2].trimStart().removePrefix("./")
+            if (listedName == fileName) match.groupValues[1].lowercase() else null
+        }.toList()
+        require(matches.size == 1) { "Checksum for $fileName is missing or duplicated" }
+        return matches.single()
+    }
+
+    /** Validate and normalize a GitHub asset digest field when present. */
+    internal fun normalizeDigest(value: String?): String? {
+        if (value.isNullOrBlank()) return null
+        val digest = value.removePrefix("sha256:").lowercase()
+        require(digest.matches(Regex("[a-f0-9]{64}"))) { "Unsupported release asset digest" }
+        return digest
+    }
+
+    /** The release notes as plain text: comments gone, heading marks and emphasis dropped. */
+    fun plainNotes(markdown: String): String {
+        var text = markdown
+        while (true) {
+            val open = text.indexOf("<!--")
+            if (open < 0) break
+            val close = text.indexOf("-->", open + 4)
+            text = if (close < 0) text.substring(0, open) else text.substring(0, open) + text.substring(close + 3)
+        }
+        return text.lineSequence()
+            .map { line -> line.trimEnd().trimStart('#').let { if (it.length < line.trimEnd().length) it.trimStart() else it } }
+            .map { it.replace("**", "").replace("`", "") }
+            .joinToString("\n")
+            .replace("\n\n\n", "\n\n")
+            .trim()
+    }
+}
+}target"; then
+              exit 21
+            fi
+            chmod u+x "${'
+        fileName.substringAfterLast('.', "").lowercase() in setOf("msi", "exe", "deb", "rpm", "dmg")
+
+    /** Hand a verified native installer to the OS package handler without invoking a shell. */
+    fun openSystemInstaller(file: File) {
+        require(file.isFile) { "Verified update package does not exist" }
+        require(canOpenSystemInstaller(file.name)) {
+            "This package format must be installed manually from the download folder"
+        }
+        require(java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
+            "The system installer is not available"
+        }
+        java.awt.Desktop.getDesktop().open(file)
+    }
+    /** Open the staging directory in the system file manager; never execute the package. */
+    fun openDownloadFolder(file: File) {
+        require(file.isFile) { "Verified update package does not exist" }
+        val parent = file.parentFile ?: error("Update package has no parent directory")
+        require(parent.isDirectory) { "Update staging directory does not exist" }
+        require(java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
+            "The system file manager is not available"
+        }
+        java.awt.Desktop.getDesktop().open(parent)
+    }
+    /** Commit a verified temporary file without sacrificing a previous verified package. */
+    internal fun commitVerifiedFile(temporary: File, target: File) {
+        require(temporary.parentFile == target.parentFile) { "Update files must share a directory" }
+        val directory = target.parentFile ?: error("Update target has no parent directory")
+        val backup = if (target.exists()) File.createTempFile("rustify-update-previous-", ".bak", directory) else null
+        if (backup != null && (!backup.delete() || !target.renameTo(backup))) {
+            error("Cannot preserve previous staged package")
+        }
+        if (!temporary.renameTo(target)) {
+            if (backup != null && !backup.renameTo(target)) {
+                error("Cannot finalize package and cannot restore previous verified package: ${backup.absolutePath}")
+            }
+            error("Cannot finalize verified package")
+        }
+        backup?.delete()
+    }
+
+    private fun isSafeAssetName(value: String): Boolean =
+        value.isNotBlank() && value != "." && value != ".." && value.matches(Regex("[A-Za-z0-9._+-]+"))
+
+    private fun isTrustedDownloadUrl(value: String): Boolean = runCatching {
+        val uri = java.net.URI(value)
+        uri.scheme == "https" && uri.host?.lowercase() in setOf(
+            "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"
+        )
+    }.getOrDefault(false)
+
+    private fun getText(url: String): String {
+        val request = Request.Builder().url(url).header("User-Agent", "Rustify-Updater").build()
+        client.newCall(request).execute().use { response ->
+            require(isTrustedDownloadUrl(response.request.url.toString())) { "Untrusted redirected checksum URL" }
+            if (!response.isSuccessful) error("Checksum manifest HTTP ${response.code}")
+            val bytes = response.body.byteStream().use { input ->
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(8 * 1024)
+                var total = 0
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    require(total <= MAX_MANIFEST_BYTES) { "Checksum manifest is too large" }
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray()
+            }
+            return bytes.toString(Charsets.UTF_8)
+        }
+    }
+
+    private const val MAX_MANIFEST_BYTES = 2 * 1024 * 1024
+    private const val MAX_DESKTOP_PACKAGE_BYTES = 2L * 1024L * 1024L * 1024L
+
+    /** Resolve exactly one GNU sha256sum entry for a safe asset basename. */
+    internal fun expectedSha256(manifest: String, fileName: String): String {
+        require(isSafeAssetName(fileName)) { "Invalid update asset name" }
+        val matches = manifest.lineSequence().mapNotNull { line ->
+            val match = Regex("^([a-fA-F0-9]{64})[ *](.+?)\\s*$").matchEntire(line) ?: return@mapNotNull null
+            val listedName = match.groupValues[2].trimStart().removePrefix("./")
+            if (listedName == fileName) match.groupValues[1].lowercase() else null
+        }.toList()
+        require(matches.size == 1) { "Checksum for $fileName is missing or duplicated" }
+        return matches.single()
+    }
+
+    /** Validate and normalize a GitHub asset digest field when present. */
+    internal fun normalizeDigest(value: String?): String? {
+        if (value.isNullOrBlank()) return null
+        val digest = value.removePrefix("sha256:").lowercase()
+        require(digest.matches(Regex("[a-f0-9]{64}"))) { "Unsupported release asset digest" }
+        return digest
+    }
+
+    /** The release notes as plain text: comments gone, heading marks and emphasis dropped. */
+    fun plainNotes(markdown: String): String {
+        var text = markdown
+        while (true) {
+            val open = text.indexOf("<!--")
+            if (open < 0) break
+            val close = text.indexOf("-->", open + 4)
+            text = if (close < 0) text.substring(0, open) else text.substring(0, open) + text.substring(close + 3)
+        }
+        return text.lineSequence()
+            .map { line -> line.trimEnd().trimStart('#').let { if (it.length < line.trimEnd().length) it.trimStart() else it } }
+            .map { it.replace("**", "").replace("`", "") }
+            .joinToString("\n")
+            .replace("\n\n\n", "\n\n")
+            .trim()
+    }
+}
+}target"
+            "${'
+        fileName.substringAfterLast('.', "").lowercase() in setOf("msi", "exe", "deb", "rpm", "dmg")
+
+    /** Hand a verified native installer to the OS package handler without invoking a shell. */
+    fun openSystemInstaller(file: File) {
+        require(file.isFile) { "Verified update package does not exist" }
+        require(canOpenSystemInstaller(file.name)) {
+            "This package format must be installed manually from the download folder"
+        }
+        require(java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
+            "The system installer is not available"
+        }
+        java.awt.Desktop.getDesktop().open(file)
+    }
+    /** Open the staging directory in the system file manager; never execute the package. */
+    fun openDownloadFolder(file: File) {
+        require(file.isFile) { "Verified update package does not exist" }
+        val parent = file.parentFile ?: error("Update package has no parent directory")
+        require(parent.isDirectory) { "Update staging directory does not exist" }
+        require(java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
+            "The system file manager is not available"
+        }
+        java.awt.Desktop.getDesktop().open(parent)
+    }
+    /** Commit a verified temporary file without sacrificing a previous verified package. */
+    internal fun commitVerifiedFile(temporary: File, target: File) {
+        require(temporary.parentFile == target.parentFile) { "Update files must share a directory" }
+        val directory = target.parentFile ?: error("Update target has no parent directory")
+        val backup = if (target.exists()) File.createTempFile("rustify-update-previous-", ".bak", directory) else null
+        if (backup != null && (!backup.delete() || !target.renameTo(backup))) {
+            error("Cannot preserve previous staged package")
+        }
+        if (!temporary.renameTo(target)) {
+            if (backup != null && !backup.renameTo(target)) {
+                error("Cannot finalize package and cannot restore previous verified package: ${backup.absolutePath}")
+            }
+            error("Cannot finalize verified package")
+        }
+        backup?.delete()
+    }
+
+    private fun isSafeAssetName(value: String): Boolean =
+        value.isNotBlank() && value != "." && value != ".." && value.matches(Regex("[A-Za-z0-9._+-]+"))
+
+    private fun isTrustedDownloadUrl(value: String): Boolean = runCatching {
+        val uri = java.net.URI(value)
+        uri.scheme == "https" && uri.host?.lowercase() in setOf(
+            "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"
+        )
+    }.getOrDefault(false)
+
+    private fun getText(url: String): String {
+        val request = Request.Builder().url(url).header("User-Agent", "Rustify-Updater").build()
+        client.newCall(request).execute().use { response ->
+            require(isTrustedDownloadUrl(response.request.url.toString())) { "Untrusted redirected checksum URL" }
+            if (!response.isSuccessful) error("Checksum manifest HTTP ${response.code}")
+            val bytes = response.body.byteStream().use { input ->
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(8 * 1024)
+                var total = 0
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    require(total <= MAX_MANIFEST_BYTES) { "Checksum manifest is too large" }
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray()
+            }
+            return bytes.toString(Charsets.UTF_8)
+        }
+    }
+
+    private const val MAX_MANIFEST_BYTES = 2 * 1024 * 1024
+    private const val MAX_DESKTOP_PACKAGE_BYTES = 2L * 1024L * 1024L * 1024L
+
+    /** Resolve exactly one GNU sha256sum entry for a safe asset basename. */
+    internal fun expectedSha256(manifest: String, fileName: String): String {
+        require(isSafeAssetName(fileName)) { "Invalid update asset name" }
+        val matches = manifest.lineSequence().mapNotNull { line ->
+            val match = Regex("^([a-fA-F0-9]{64})[ *](.+?)\\s*$").matchEntire(line) ?: return@mapNotNull null
+            val listedName = match.groupValues[2].trimStart().removePrefix("./")
+            if (listedName == fileName) match.groupValues[1].lowercase() else null
+        }.toList()
+        require(matches.size == 1) { "Checksum for $fileName is missing or duplicated" }
+        return matches.single()
+    }
+
+    /** Validate and normalize a GitHub asset digest field when present. */
+    internal fun normalizeDigest(value: String?): String? {
+        if (value.isNullOrBlank()) return null
+        val digest = value.removePrefix("sha256:").lowercase()
+        require(digest.matches(Regex("[a-f0-9]{64}"))) { "Unsupported release asset digest" }
+        return digest
+    }
+
+    /** The release notes as plain text: comments gone, heading marks and emphasis dropped. */
+    fun plainNotes(markdown: String): String {
+        var text = markdown
+        while (true) {
+            val open = text.indexOf("<!--")
+            if (open < 0) break
+            val close = text.indexOf("-->", open + 4)
+            text = if (close < 0) text.substring(0, open) else text.substring(0, open) + text.substring(close + 3)
+        }
+        return text.lineSequence()
+            .map { line -> line.trimEnd().trimStart('#').let { if (it.length < line.trimEnd().length) it.trimStart() else it } }
+            .map { it.replace("**", "").replace("`", "") }
+            .joinToString("\n")
+            .replace("\n\n\n", "\n\n")
+            .trim()
+    }
+}
+}target" >/dev/null 2>&1 &
+            new_pid=${'
+        fileName.substringAfterLast('.', "").lowercase() in setOf("msi", "exe", "deb", "rpm", "dmg")
+
+    /** Hand a verified native installer to the OS package handler without invoking a shell. */
+    fun openSystemInstaller(file: File) {
+        require(file.isFile) { "Verified update package does not exist" }
+        require(canOpenSystemInstaller(file.name)) {
+            "This package format must be installed manually from the download folder"
+        }
+        require(java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
+            "The system installer is not available"
+        }
+        java.awt.Desktop.getDesktop().open(file)
+    }
+    /** Open the staging directory in the system file manager; never execute the package. */
+    fun openDownloadFolder(file: File) {
+        require(file.isFile) { "Verified update package does not exist" }
+        val parent = file.parentFile ?: error("Update package has no parent directory")
+        require(parent.isDirectory) { "Update staging directory does not exist" }
+        require(java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
+            "The system file manager is not available"
+        }
+        java.awt.Desktop.getDesktop().open(parent)
+    }
+    /** Commit a verified temporary file without sacrificing a previous verified package. */
+    internal fun commitVerifiedFile(temporary: File, target: File) {
+        require(temporary.parentFile == target.parentFile) { "Update files must share a directory" }
+        val directory = target.parentFile ?: error("Update target has no parent directory")
+        val backup = if (target.exists()) File.createTempFile("rustify-update-previous-", ".bak", directory) else null
+        if (backup != null && (!backup.delete() || !target.renameTo(backup))) {
+            error("Cannot preserve previous staged package")
+        }
+        if (!temporary.renameTo(target)) {
+            if (backup != null && !backup.renameTo(target)) {
+                error("Cannot finalize package and cannot restore previous verified package: ${backup.absolutePath}")
+            }
+            error("Cannot finalize verified package")
+        }
+        backup?.delete()
+    }
+
+    private fun isSafeAssetName(value: String): Boolean =
+        value.isNotBlank() && value != "." && value != ".." && value.matches(Regex("[A-Za-z0-9._+-]+"))
+
+    private fun isTrustedDownloadUrl(value: String): Boolean = runCatching {
+        val uri = java.net.URI(value)
+        uri.scheme == "https" && uri.host?.lowercase() in setOf(
+            "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"
+        )
+    }.getOrDefault(false)
+
+    private fun getText(url: String): String {
+        val request = Request.Builder().url(url).header("User-Agent", "Rustify-Updater").build()
+        client.newCall(request).execute().use { response ->
+            require(isTrustedDownloadUrl(response.request.url.toString())) { "Untrusted redirected checksum URL" }
+            if (!response.isSuccessful) error("Checksum manifest HTTP ${response.code}")
+            val bytes = response.body.byteStream().use { input ->
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(8 * 1024)
+                var total = 0
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    require(total <= MAX_MANIFEST_BYTES) { "Checksum manifest is too large" }
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray()
+            }
+            return bytes.toString(Charsets.UTF_8)
+        }
+    }
+
+    private const val MAX_MANIFEST_BYTES = 2 * 1024 * 1024
+    private const val MAX_DESKTOP_PACKAGE_BYTES = 2L * 1024L * 1024L * 1024L
+
+    /** Resolve exactly one GNU sha256sum entry for a safe asset basename. */
+    internal fun expectedSha256(manifest: String, fileName: String): String {
+        require(isSafeAssetName(fileName)) { "Invalid update asset name" }
+        val matches = manifest.lineSequence().mapNotNull { line ->
+            val match = Regex("^([a-fA-F0-9]{64})[ *](.+?)\\s*$").matchEntire(line) ?: return@mapNotNull null
+            val listedName = match.groupValues[2].trimStart().removePrefix("./")
+            if (listedName == fileName) match.groupValues[1].lowercase() else null
+        }.toList()
+        require(matches.size == 1) { "Checksum for $fileName is missing or duplicated" }
+        return matches.single()
+    }
+
+    /** Validate and normalize a GitHub asset digest field when present. */
+    internal fun normalizeDigest(value: String?): String? {
+        if (value.isNullOrBlank()) return null
+        val digest = value.removePrefix("sha256:").lowercase()
+        require(digest.matches(Regex("[a-f0-9]{64}"))) { "Unsupported release asset digest" }
+        return digest
+    }
+
+    /** The release notes as plain text: comments gone, heading marks and emphasis dropped. */
+    fun plainNotes(markdown: String): String {
+        var text = markdown
+        while (true) {
+            val open = text.indexOf("<!--")
+            if (open < 0) break
+            val close = text.indexOf("-->", open + 4)
+            text = if (close < 0) text.substring(0, open) else text.substring(0, open) + text.substring(close + 3)
+        }
+        return text.lineSequence()
+            .map { line -> line.trimEnd().trimStart('#').let { if (it.length < line.trimEnd().length) it.trimStart() else it } }
+            .map { it.replace("**", "").replace("`", "") }
+            .joinToString("\n")
+            .replace("\n\n\n", "\n\n")
+            .trim()
+    }
+}
+}!
+            sleep 3
+            if ! kill -0 "${'
+        fileName.substringAfterLast('.', "").lowercase() in setOf("msi", "exe", "deb", "rpm", "dmg")
+
+    /** Hand a verified native installer to the OS package handler without invoking a shell. */
+    fun openSystemInstaller(file: File) {
+        require(file.isFile) { "Verified update package does not exist" }
+        require(canOpenSystemInstaller(file.name)) {
+            "This package format must be installed manually from the download folder"
+        }
+        require(java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
+            "The system installer is not available"
+        }
+        java.awt.Desktop.getDesktop().open(file)
+    }
+    /** Open the staging directory in the system file manager; never execute the package. */
+    fun openDownloadFolder(file: File) {
+        require(file.isFile) { "Verified update package does not exist" }
+        val parent = file.parentFile ?: error("Update package has no parent directory")
+        require(parent.isDirectory) { "Update staging directory does not exist" }
+        require(java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
+            "The system file manager is not available"
+        }
+        java.awt.Desktop.getDesktop().open(parent)
+    }
+    /** Commit a verified temporary file without sacrificing a previous verified package. */
+    internal fun commitVerifiedFile(temporary: File, target: File) {
+        require(temporary.parentFile == target.parentFile) { "Update files must share a directory" }
+        val directory = target.parentFile ?: error("Update target has no parent directory")
+        val backup = if (target.exists()) File.createTempFile("rustify-update-previous-", ".bak", directory) else null
+        if (backup != null && (!backup.delete() || !target.renameTo(backup))) {
+            error("Cannot preserve previous staged package")
+        }
+        if (!temporary.renameTo(target)) {
+            if (backup != null && !backup.renameTo(target)) {
+                error("Cannot finalize package and cannot restore previous verified package: ${backup.absolutePath}")
+            }
+            error("Cannot finalize verified package")
+        }
+        backup?.delete()
+    }
+
+    private fun isSafeAssetName(value: String): Boolean =
+        value.isNotBlank() && value != "." && value != ".." && value.matches(Regex("[A-Za-z0-9._+-]+"))
+
+    private fun isTrustedDownloadUrl(value: String): Boolean = runCatching {
+        val uri = java.net.URI(value)
+        uri.scheme == "https" && uri.host?.lowercase() in setOf(
+            "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"
+        )
+    }.getOrDefault(false)
+
+    private fun getText(url: String): String {
+        val request = Request.Builder().url(url).header("User-Agent", "Rustify-Updater").build()
+        client.newCall(request).execute().use { response ->
+            require(isTrustedDownloadUrl(response.request.url.toString())) { "Untrusted redirected checksum URL" }
+            if (!response.isSuccessful) error("Checksum manifest HTTP ${response.code}")
+            val bytes = response.body.byteStream().use { input ->
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(8 * 1024)
+                var total = 0
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    require(total <= MAX_MANIFEST_BYTES) { "Checksum manifest is too large" }
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray()
+            }
+            return bytes.toString(Charsets.UTF_8)
+        }
+    }
+
+    private const val MAX_MANIFEST_BYTES = 2 * 1024 * 1024
+    private const val MAX_DESKTOP_PACKAGE_BYTES = 2L * 1024L * 1024L * 1024L
+
+    /** Resolve exactly one GNU sha256sum entry for a safe asset basename. */
+    internal fun expectedSha256(manifest: String, fileName: String): String {
+        require(isSafeAssetName(fileName)) { "Invalid update asset name" }
+        val matches = manifest.lineSequence().mapNotNull { line ->
+            val match = Regex("^([a-fA-F0-9]{64})[ *](.+?)\\s*$").matchEntire(line) ?: return@mapNotNull null
+            val listedName = match.groupValues[2].trimStart().removePrefix("./")
+            if (listedName == fileName) match.groupValues[1].lowercase() else null
+        }.toList()
+        require(matches.size == 1) { "Checksum for $fileName is missing or duplicated" }
+        return matches.single()
+    }
+
+    /** Validate and normalize a GitHub asset digest field when present. */
+    internal fun normalizeDigest(value: String?): String? {
+        if (value.isNullOrBlank()) return null
+        val digest = value.removePrefix("sha256:").lowercase()
+        require(digest.matches(Regex("[a-f0-9]{64}"))) { "Unsupported release asset digest" }
+        return digest
+    }
+
+    /** The release notes as plain text: comments gone, heading marks and emphasis dropped. */
+    fun plainNotes(markdown: String): String {
+        var text = markdown
+        while (true) {
+            val open = text.indexOf("<!--")
+            if (open < 0) break
+            val close = text.indexOf("-->", open + 4)
+            text = if (close < 0) text.substring(0, open) else text.substring(0, open) + text.substring(close + 3)
+        }
+        return text.lineSequence()
+            .map { line -> line.trimEnd().trimStart('#').let { if (it.length < line.trimEnd().length) it.trimStart() else it } }
+            .map { it.replace("**", "").replace("`", "") }
+            .joinToString("\n")
+            .replace("\n\n\n", "\n\n")
+            .trim()
+    }
+}
+}new_pid" 2>/dev/null; then
+              mv -f "${'
+        fileName.substringAfterLast('.', "").lowercase() in setOf("msi", "exe", "deb", "rpm", "dmg")
+
+    /** Hand a verified native installer to the OS package handler without invoking a shell. */
+    fun openSystemInstaller(file: File) {
+        require(file.isFile) { "Verified update package does not exist" }
+        require(canOpenSystemInstaller(file.name)) {
+            "This package format must be installed manually from the download folder"
+        }
+        require(java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
+            "The system installer is not available"
+        }
+        java.awt.Desktop.getDesktop().open(file)
+    }
+    /** Open the staging directory in the system file manager; never execute the package. */
+    fun openDownloadFolder(file: File) {
+        require(file.isFile) { "Verified update package does not exist" }
+        val parent = file.parentFile ?: error("Update package has no parent directory")
+        require(parent.isDirectory) { "Update staging directory does not exist" }
+        require(java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
+            "The system file manager is not available"
+        }
+        java.awt.Desktop.getDesktop().open(parent)
+    }
+    /** Commit a verified temporary file without sacrificing a previous verified package. */
+    internal fun commitVerifiedFile(temporary: File, target: File) {
+        require(temporary.parentFile == target.parentFile) { "Update files must share a directory" }
+        val directory = target.parentFile ?: error("Update target has no parent directory")
+        val backup = if (target.exists()) File.createTempFile("rustify-update-previous-", ".bak", directory) else null
+        if (backup != null && (!backup.delete() || !target.renameTo(backup))) {
+            error("Cannot preserve previous staged package")
+        }
+        if (!temporary.renameTo(target)) {
+            if (backup != null && !backup.renameTo(target)) {
+                error("Cannot finalize package and cannot restore previous verified package: ${backup.absolutePath}")
+            }
+            error("Cannot finalize verified package")
+        }
+        backup?.delete()
+    }
+
+    private fun isSafeAssetName(value: String): Boolean =
+        value.isNotBlank() && value != "." && value != ".." && value.matches(Regex("[A-Za-z0-9._+-]+"))
+
+    private fun isTrustedDownloadUrl(value: String): Boolean = runCatching {
+        val uri = java.net.URI(value)
+        uri.scheme == "https" && uri.host?.lowercase() in setOf(
+            "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"
+        )
+    }.getOrDefault(false)
+
+    private fun getText(url: String): String {
+        val request = Request.Builder().url(url).header("User-Agent", "Rustify-Updater").build()
+        client.newCall(request).execute().use { response ->
+            require(isTrustedDownloadUrl(response.request.url.toString())) { "Untrusted redirected checksum URL" }
+            if (!response.isSuccessful) error("Checksum manifest HTTP ${response.code}")
+            val bytes = response.body.byteStream().use { input ->
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(8 * 1024)
+                var total = 0
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    require(total <= MAX_MANIFEST_BYTES) { "Checksum manifest is too large" }
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray()
+            }
+            return bytes.toString(Charsets.UTF_8)
+        }
+    }
+
+    private const val MAX_MANIFEST_BYTES = 2 * 1024 * 1024
+    private const val MAX_DESKTOP_PACKAGE_BYTES = 2L * 1024L * 1024L * 1024L
+
+    /** Resolve exactly one GNU sha256sum entry for a safe asset basename. */
+    internal fun expectedSha256(manifest: String, fileName: String): String {
+        require(isSafeAssetName(fileName)) { "Invalid update asset name" }
+        val matches = manifest.lineSequence().mapNotNull { line ->
+            val match = Regex("^([a-fA-F0-9]{64})[ *](.+?)\\s*$").matchEntire(line) ?: return@mapNotNull null
+            val listedName = match.groupValues[2].trimStart().removePrefix("./")
+            if (listedName == fileName) match.groupValues[1].lowercase() else null
+        }.toList()
+        require(matches.size == 1) { "Checksum for $fileName is missing or duplicated" }
+        return matches.single()
+    }
+
+    /** Validate and normalize a GitHub asset digest field when present. */
+    internal fun normalizeDigest(value: String?): String? {
+        if (value.isNullOrBlank()) return null
+        val digest = value.removePrefix("sha256:").lowercase()
+        require(digest.matches(Regex("[a-f0-9]{64}"))) { "Unsupported release asset digest" }
+        return digest
+    }
+
+    /** The release notes as plain text: comments gone, heading marks and emphasis dropped. */
+    fun plainNotes(markdown: String): String {
+        var text = markdown
+        while (true) {
+            val open = text.indexOf("<!--")
+            if (open < 0) break
+            val close = text.indexOf("-->", open + 4)
+            text = if (close < 0) text.substring(0, open) else text.substring(0, open) + text.substring(close + 3)
+        }
+        return text.lineSequence()
+            .map { line -> line.trimEnd().trimStart('#').let { if (it.length < line.trimEnd().length) it.trimStart() else it } }
+            .map { it.replace("**", "").replace("`", "") }
+            .joinToString("\n")
+            .replace("\n\n\n", "\n\n")
+            .trim()
+    }
+}
+}backup" "${'
+        fileName.substringAfterLast('.', "").lowercase() in setOf("msi", "exe", "deb", "rpm", "dmg")
+
+    /** Hand a verified native installer to the OS package handler without invoking a shell. */
+    fun openSystemInstaller(file: File) {
+        require(file.isFile) { "Verified update package does not exist" }
+        require(canOpenSystemInstaller(file.name)) {
+            "This package format must be installed manually from the download folder"
+        }
+        require(java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
+            "The system installer is not available"
+        }
+        java.awt.Desktop.getDesktop().open(file)
+    }
+    /** Open the staging directory in the system file manager; never execute the package. */
+    fun openDownloadFolder(file: File) {
+        require(file.isFile) { "Verified update package does not exist" }
+        val parent = file.parentFile ?: error("Update package has no parent directory")
+        require(parent.isDirectory) { "Update staging directory does not exist" }
+        require(java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
+            "The system file manager is not available"
+        }
+        java.awt.Desktop.getDesktop().open(parent)
+    }
+    /** Commit a verified temporary file without sacrificing a previous verified package. */
+    internal fun commitVerifiedFile(temporary: File, target: File) {
+        require(temporary.parentFile == target.parentFile) { "Update files must share a directory" }
+        val directory = target.parentFile ?: error("Update target has no parent directory")
+        val backup = if (target.exists()) File.createTempFile("rustify-update-previous-", ".bak", directory) else null
+        if (backup != null && (!backup.delete() || !target.renameTo(backup))) {
+            error("Cannot preserve previous staged package")
+        }
+        if (!temporary.renameTo(target)) {
+            if (backup != null && !backup.renameTo(target)) {
+                error("Cannot finalize package and cannot restore previous verified package: ${backup.absolutePath}")
+            }
+            error("Cannot finalize verified package")
+        }
+        backup?.delete()
+    }
+
+    private fun isSafeAssetName(value: String): Boolean =
+        value.isNotBlank() && value != "." && value != ".." && value.matches(Regex("[A-Za-z0-9._+-]+"))
+
+    private fun isTrustedDownloadUrl(value: String): Boolean = runCatching {
+        val uri = java.net.URI(value)
+        uri.scheme == "https" && uri.host?.lowercase() in setOf(
+            "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"
+        )
+    }.getOrDefault(false)
+
+    private fun getText(url: String): String {
+        val request = Request.Builder().url(url).header("User-Agent", "Rustify-Updater").build()
+        client.newCall(request).execute().use { response ->
+            require(isTrustedDownloadUrl(response.request.url.toString())) { "Untrusted redirected checksum URL" }
+            if (!response.isSuccessful) error("Checksum manifest HTTP ${response.code}")
+            val bytes = response.body.byteStream().use { input ->
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(8 * 1024)
+                var total = 0
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    require(total <= MAX_MANIFEST_BYTES) { "Checksum manifest is too large" }
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray()
+            }
+            return bytes.toString(Charsets.UTF_8)
+        }
+    }
+
+    private const val MAX_MANIFEST_BYTES = 2 * 1024 * 1024
+    private const val MAX_DESKTOP_PACKAGE_BYTES = 2L * 1024L * 1024L * 1024L
+
+    /** Resolve exactly one GNU sha256sum entry for a safe asset basename. */
+    internal fun expectedSha256(manifest: String, fileName: String): String {
+        require(isSafeAssetName(fileName)) { "Invalid update asset name" }
+        val matches = manifest.lineSequence().mapNotNull { line ->
+            val match = Regex("^([a-fA-F0-9]{64})[ *](.+?)\\s*$").matchEntire(line) ?: return@mapNotNull null
+            val listedName = match.groupValues[2].trimStart().removePrefix("./")
+            if (listedName == fileName) match.groupValues[1].lowercase() else null
+        }.toList()
+        require(matches.size == 1) { "Checksum for $fileName is missing or duplicated" }
+        return matches.single()
+    }
+
+    /** Validate and normalize a GitHub asset digest field when present. */
+    internal fun normalizeDigest(value: String?): String? {
+        if (value.isNullOrBlank()) return null
+        val digest = value.removePrefix("sha256:").lowercase()
+        require(digest.matches(Regex("[a-f0-9]{64}"))) { "Unsupported release asset digest" }
+        return digest
+    }
+
+    /** The release notes as plain text: comments gone, heading marks and emphasis dropped. */
+    fun plainNotes(markdown: String): String {
+        var text = markdown
+        while (true) {
+            val open = text.indexOf("<!--")
+            if (open < 0) break
+            val close = text.indexOf("-->", open + 4)
+            text = if (close < 0) text.substring(0, open) else text.substring(0, open) + text.substring(close + 3)
+        }
+        return text.lineSequence()
+            .map { line -> line.trimEnd().trimStart('#').let { if (it.length < line.trimEnd().length) it.trimStart() else it } }
+            .map { it.replace("**", "").replace("`", "") }
+            .joinToString("\n")
+            .replace("\n\n\n", "\n\n")
+            .trim()
+    }
+}
+}target"
+              chmod u+x "${'
+        fileName.substringAfterLast('.', "").lowercase() in setOf("msi", "exe", "deb", "rpm", "dmg")
+
+    /** Hand a verified native installer to the OS package handler without invoking a shell. */
+    fun openSystemInstaller(file: File) {
+        require(file.isFile) { "Verified update package does not exist" }
+        require(canOpenSystemInstaller(file.name)) {
+            "This package format must be installed manually from the download folder"
+        }
+        require(java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
+            "The system installer is not available"
+        }
+        java.awt.Desktop.getDesktop().open(file)
+    }
+    /** Open the staging directory in the system file manager; never execute the package. */
+    fun openDownloadFolder(file: File) {
+        require(file.isFile) { "Verified update package does not exist" }
+        val parent = file.parentFile ?: error("Update package has no parent directory")
+        require(parent.isDirectory) { "Update staging directory does not exist" }
+        require(java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
+            "The system file manager is not available"
+        }
+        java.awt.Desktop.getDesktop().open(parent)
+    }
+    /** Commit a verified temporary file without sacrificing a previous verified package. */
+    internal fun commitVerifiedFile(temporary: File, target: File) {
+        require(temporary.parentFile == target.parentFile) { "Update files must share a directory" }
+        val directory = target.parentFile ?: error("Update target has no parent directory")
+        val backup = if (target.exists()) File.createTempFile("rustify-update-previous-", ".bak", directory) else null
+        if (backup != null && (!backup.delete() || !target.renameTo(backup))) {
+            error("Cannot preserve previous staged package")
+        }
+        if (!temporary.renameTo(target)) {
+            if (backup != null && !backup.renameTo(target)) {
+                error("Cannot finalize package and cannot restore previous verified package: ${backup.absolutePath}")
+            }
+            error("Cannot finalize verified package")
+        }
+        backup?.delete()
+    }
+
+    private fun isSafeAssetName(value: String): Boolean =
+        value.isNotBlank() && value != "." && value != ".." && value.matches(Regex("[A-Za-z0-9._+-]+"))
+
+    private fun isTrustedDownloadUrl(value: String): Boolean = runCatching {
+        val uri = java.net.URI(value)
+        uri.scheme == "https" && uri.host?.lowercase() in setOf(
+            "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"
+        )
+    }.getOrDefault(false)
+
+    private fun getText(url: String): String {
+        val request = Request.Builder().url(url).header("User-Agent", "Rustify-Updater").build()
+        client.newCall(request).execute().use { response ->
+            require(isTrustedDownloadUrl(response.request.url.toString())) { "Untrusted redirected checksum URL" }
+            if (!response.isSuccessful) error("Checksum manifest HTTP ${response.code}")
+            val bytes = response.body.byteStream().use { input ->
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(8 * 1024)
+                var total = 0
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    require(total <= MAX_MANIFEST_BYTES) { "Checksum manifest is too large" }
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray()
+            }
+            return bytes.toString(Charsets.UTF_8)
+        }
+    }
+
+    private const val MAX_MANIFEST_BYTES = 2 * 1024 * 1024
+    private const val MAX_DESKTOP_PACKAGE_BYTES = 2L * 1024L * 1024L * 1024L
+
+    /** Resolve exactly one GNU sha256sum entry for a safe asset basename. */
+    internal fun expectedSha256(manifest: String, fileName: String): String {
+        require(isSafeAssetName(fileName)) { "Invalid update asset name" }
+        val matches = manifest.lineSequence().mapNotNull { line ->
+            val match = Regex("^([a-fA-F0-9]{64})[ *](.+?)\\s*$").matchEntire(line) ?: return@mapNotNull null
+            val listedName = match.groupValues[2].trimStart().removePrefix("./")
+            if (listedName == fileName) match.groupValues[1].lowercase() else null
+        }.toList()
+        require(matches.size == 1) { "Checksum for $fileName is missing or duplicated" }
+        return matches.single()
+    }
+
+    /** Validate and normalize a GitHub asset digest field when present. */
+    internal fun normalizeDigest(value: String?): String? {
+        if (value.isNullOrBlank()) return null
+        val digest = value.removePrefix("sha256:").lowercase()
+        require(digest.matches(Regex("[a-f0-9]{64}"))) { "Unsupported release asset digest" }
+        return digest
+    }
+
+    /** The release notes as plain text: comments gone, heading marks and emphasis dropped. */
+    fun plainNotes(markdown: String): String {
+        var text = markdown
+        while (true) {
+            val open = text.indexOf("<!--")
+            if (open < 0) break
+            val close = text.indexOf("-->", open + 4)
+            text = if (close < 0) text.substring(0, open) else text.substring(0, open) + text.substring(close + 3)
+        }
+        return text.lineSequence()
+            .map { line -> line.trimEnd().trimStart('#').let { if (it.length < line.trimEnd().length) it.trimStart() else it } }
+            .map { it.replace("**", "").replace("`", "") }
+            .joinToString("\n")
+            .replace("\n\n\n", "\n\n")
+            .trim()
+    }
+}
+}target"
+              "${'
+        fileName.substringAfterLast('.', "").lowercase() in setOf("msi", "exe", "deb", "rpm", "dmg")
+
+    /** Hand a verified native installer to the OS package handler without invoking a shell. */
+    fun openSystemInstaller(file: File) {
+        require(file.isFile) { "Verified update package does not exist" }
+        require(canOpenSystemInstaller(file.name)) {
+            "This package format must be installed manually from the download folder"
+        }
+        require(java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
+            "The system installer is not available"
+        }
+        java.awt.Desktop.getDesktop().open(file)
+    }
+    /** Open the staging directory in the system file manager; never execute the package. */
+    fun openDownloadFolder(file: File) {
+        require(file.isFile) { "Verified update package does not exist" }
+        val parent = file.parentFile ?: error("Update package has no parent directory")
+        require(parent.isDirectory) { "Update staging directory does not exist" }
+        require(java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
+            "The system file manager is not available"
+        }
+        java.awt.Desktop.getDesktop().open(parent)
+    }
+    /** Commit a verified temporary file without sacrificing a previous verified package. */
+    internal fun commitVerifiedFile(temporary: File, target: File) {
+        require(temporary.parentFile == target.parentFile) { "Update files must share a directory" }
+        val directory = target.parentFile ?: error("Update target has no parent directory")
+        val backup = if (target.exists()) File.createTempFile("rustify-update-previous-", ".bak", directory) else null
+        if (backup != null && (!backup.delete() || !target.renameTo(backup))) {
+            error("Cannot preserve previous staged package")
+        }
+        if (!temporary.renameTo(target)) {
+            if (backup != null && !backup.renameTo(target)) {
+                error("Cannot finalize package and cannot restore previous verified package: ${backup.absolutePath}")
+            }
+            error("Cannot finalize verified package")
+        }
+        backup?.delete()
+    }
+
+    private fun isSafeAssetName(value: String): Boolean =
+        value.isNotBlank() && value != "." && value != ".." && value.matches(Regex("[A-Za-z0-9._+-]+"))
+
+    private fun isTrustedDownloadUrl(value: String): Boolean = runCatching {
+        val uri = java.net.URI(value)
+        uri.scheme == "https" && uri.host?.lowercase() in setOf(
+            "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"
+        )
+    }.getOrDefault(false)
+
+    private fun getText(url: String): String {
+        val request = Request.Builder().url(url).header("User-Agent", "Rustify-Updater").build()
+        client.newCall(request).execute().use { response ->
+            require(isTrustedDownloadUrl(response.request.url.toString())) { "Untrusted redirected checksum URL" }
+            if (!response.isSuccessful) error("Checksum manifest HTTP ${response.code}")
+            val bytes = response.body.byteStream().use { input ->
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(8 * 1024)
+                var total = 0
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    require(total <= MAX_MANIFEST_BYTES) { "Checksum manifest is too large" }
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray()
+            }
+            return bytes.toString(Charsets.UTF_8)
+        }
+    }
+
+    private const val MAX_MANIFEST_BYTES = 2 * 1024 * 1024
+    private const val MAX_DESKTOP_PACKAGE_BYTES = 2L * 1024L * 1024L * 1024L
+
+    /** Resolve exactly one GNU sha256sum entry for a safe asset basename. */
+    internal fun expectedSha256(manifest: String, fileName: String): String {
+        require(isSafeAssetName(fileName)) { "Invalid update asset name" }
+        val matches = manifest.lineSequence().mapNotNull { line ->
+            val match = Regex("^([a-fA-F0-9]{64})[ *](.+?)\\s*$").matchEntire(line) ?: return@mapNotNull null
+            val listedName = match.groupValues[2].trimStart().removePrefix("./")
+            if (listedName == fileName) match.groupValues[1].lowercase() else null
+        }.toList()
+        require(matches.size == 1) { "Checksum for $fileName is missing or duplicated" }
+        return matches.single()
+    }
+
+    /** Validate and normalize a GitHub asset digest field when present. */
+    internal fun normalizeDigest(value: String?): String? {
+        if (value.isNullOrBlank()) return null
+        val digest = value.removePrefix("sha256:").lowercase()
+        require(digest.matches(Regex("[a-f0-9]{64}"))) { "Unsupported release asset digest" }
+        return digest
+    }
+
+    /** The release notes as plain text: comments gone, heading marks and emphasis dropped. */
+    fun plainNotes(markdown: String): String {
+        var text = markdown
+        while (true) {
+            val open = text.indexOf("<!--")
+            if (open < 0) break
+            val close = text.indexOf("-->", open + 4)
+            text = if (close < 0) text.substring(0, open) else text.substring(0, open) + text.substring(close + 3)
+        }
+        return text.lineSequence()
+            .map { line -> line.trimEnd().trimStart('#').let { if (it.length < line.trimEnd().length) it.trimStart() else it } }
+            .map { it.replace("**", "").replace("`", "") }
+            .joinToString("\n")
+            .replace("\n\n\n", "\n\n")
+            .trim()
+    }
+}
+}target" >/dev/null 2>&1 &
+              exit 22
+            fi
+            rm -f "${'
+        fileName.substringAfterLast('.', "").lowercase() in setOf("msi", "exe", "deb", "rpm", "dmg")
+
+    /** Hand a verified native installer to the OS package handler without invoking a shell. */
+    fun openSystemInstaller(file: File) {
+        require(file.isFile) { "Verified update package does not exist" }
+        require(canOpenSystemInstaller(file.name)) {
+            "This package format must be installed manually from the download folder"
+        }
+        require(java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
+            "The system installer is not available"
+        }
+        java.awt.Desktop.getDesktop().open(file)
+    }
+    /** Open the staging directory in the system file manager; never execute the package. */
+    fun openDownloadFolder(file: File) {
+        require(file.isFile) { "Verified update package does not exist" }
+        val parent = file.parentFile ?: error("Update package has no parent directory")
+        require(parent.isDirectory) { "Update staging directory does not exist" }
+        require(java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
+            "The system file manager is not available"
+        }
+        java.awt.Desktop.getDesktop().open(parent)
+    }
+    /** Commit a verified temporary file without sacrificing a previous verified package. */
+    internal fun commitVerifiedFile(temporary: File, target: File) {
+        require(temporary.parentFile == target.parentFile) { "Update files must share a directory" }
+        val directory = target.parentFile ?: error("Update target has no parent directory")
+        val backup = if (target.exists()) File.createTempFile("rustify-update-previous-", ".bak", directory) else null
+        if (backup != null && (!backup.delete() || !target.renameTo(backup))) {
+            error("Cannot preserve previous staged package")
+        }
+        if (!temporary.renameTo(target)) {
+            if (backup != null && !backup.renameTo(target)) {
+                error("Cannot finalize package and cannot restore previous verified package: ${backup.absolutePath}")
+            }
+            error("Cannot finalize verified package")
+        }
+        backup?.delete()
+    }
+
+    private fun isSafeAssetName(value: String): Boolean =
+        value.isNotBlank() && value != "." && value != ".." && value.matches(Regex("[A-Za-z0-9._+-]+"))
+
+    private fun isTrustedDownloadUrl(value: String): Boolean = runCatching {
+        val uri = java.net.URI(value)
+        uri.scheme == "https" && uri.host?.lowercase() in setOf(
+            "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"
+        )
+    }.getOrDefault(false)
+
+    private fun getText(url: String): String {
+        val request = Request.Builder().url(url).header("User-Agent", "Rustify-Updater").build()
+        client.newCall(request).execute().use { response ->
+            require(isTrustedDownloadUrl(response.request.url.toString())) { "Untrusted redirected checksum URL" }
+            if (!response.isSuccessful) error("Checksum manifest HTTP ${response.code}")
+            val bytes = response.body.byteStream().use { input ->
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(8 * 1024)
+                var total = 0
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    require(total <= MAX_MANIFEST_BYTES) { "Checksum manifest is too large" }
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray()
+            }
+            return bytes.toString(Charsets.UTF_8)
+        }
+    }
+
+    private const val MAX_MANIFEST_BYTES = 2 * 1024 * 1024
+    private const val MAX_DESKTOP_PACKAGE_BYTES = 2L * 1024L * 1024L * 1024L
+
+    /** Resolve exactly one GNU sha256sum entry for a safe asset basename. */
+    internal fun expectedSha256(manifest: String, fileName: String): String {
+        require(isSafeAssetName(fileName)) { "Invalid update asset name" }
+        val matches = manifest.lineSequence().mapNotNull { line ->
+            val match = Regex("^([a-fA-F0-9]{64})[ *](.+?)\\s*$").matchEntire(line) ?: return@mapNotNull null
+            val listedName = match.groupValues[2].trimStart().removePrefix("./")
+            if (listedName == fileName) match.groupValues[1].lowercase() else null
+        }.toList()
+        require(matches.size == 1) { "Checksum for $fileName is missing or duplicated" }
+        return matches.single()
+    }
+
+    /** Validate and normalize a GitHub asset digest field when present. */
+    internal fun normalizeDigest(value: String?): String? {
+        if (value.isNullOrBlank()) return null
+        val digest = value.removePrefix("sha256:").lowercase()
+        require(digest.matches(Regex("[a-f0-9]{64}"))) { "Unsupported release asset digest" }
+        return digest
+    }
+
+    /** The release notes as plain text: comments gone, heading marks and emphasis dropped. */
+    fun plainNotes(markdown: String): String {
+        var text = markdown
+        while (true) {
+            val open = text.indexOf("<!--")
+            if (open < 0) break
+            val close = text.indexOf("-->", open + 4)
+            text = if (close < 0) text.substring(0, open) else text.substring(0, open) + text.substring(close + 3)
+        }
+        return text.lineSequence()
+            .map { line -> line.trimEnd().trimStart('#').let { if (it.length < line.trimEnd().length) it.trimStart() else it } }
+            .map { it.replace("**", "").replace("`", "") }
+            .joinToString("\n")
+            .replace("\n\n\n", "\n\n")
+            .trim()
+    }
+}
+}backup" "${'
+        fileName.substringAfterLast('.', "").lowercase() in setOf("msi", "exe", "deb", "rpm", "dmg")
+
+    /** Hand a verified native installer to the OS package handler without invoking a shell. */
+    fun openSystemInstaller(file: File) {
+        require(file.isFile) { "Verified update package does not exist" }
+        require(canOpenSystemInstaller(file.name)) {
+            "This package format must be installed manually from the download folder"
+        }
+        require(java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
+            "The system installer is not available"
+        }
+        java.awt.Desktop.getDesktop().open(file)
+    }
+    /** Open the staging directory in the system file manager; never execute the package. */
+    fun openDownloadFolder(file: File) {
+        require(file.isFile) { "Verified update package does not exist" }
+        val parent = file.parentFile ?: error("Update package has no parent directory")
+        require(parent.isDirectory) { "Update staging directory does not exist" }
+        require(java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
+            "The system file manager is not available"
+        }
+        java.awt.Desktop.getDesktop().open(parent)
+    }
+    /** Commit a verified temporary file without sacrificing a previous verified package. */
+    internal fun commitVerifiedFile(temporary: File, target: File) {
+        require(temporary.parentFile == target.parentFile) { "Update files must share a directory" }
+        val directory = target.parentFile ?: error("Update target has no parent directory")
+        val backup = if (target.exists()) File.createTempFile("rustify-update-previous-", ".bak", directory) else null
+        if (backup != null && (!backup.delete() || !target.renameTo(backup))) {
+            error("Cannot preserve previous staged package")
+        }
+        if (!temporary.renameTo(target)) {
+            if (backup != null && !backup.renameTo(target)) {
+                error("Cannot finalize package and cannot restore previous verified package: ${backup.absolutePath}")
+            }
+            error("Cannot finalize verified package")
+        }
+        backup?.delete()
+    }
+
+    private fun isSafeAssetName(value: String): Boolean =
+        value.isNotBlank() && value != "." && value != ".." && value.matches(Regex("[A-Za-z0-9._+-]+"))
+
+    private fun isTrustedDownloadUrl(value: String): Boolean = runCatching {
+        val uri = java.net.URI(value)
+        uri.scheme == "https" && uri.host?.lowercase() in setOf(
+            "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"
+        )
+    }.getOrDefault(false)
+
+    private fun getText(url: String): String {
+        val request = Request.Builder().url(url).header("User-Agent", "Rustify-Updater").build()
+        client.newCall(request).execute().use { response ->
+            require(isTrustedDownloadUrl(response.request.url.toString())) { "Untrusted redirected checksum URL" }
+            if (!response.isSuccessful) error("Checksum manifest HTTP ${response.code}")
+            val bytes = response.body.byteStream().use { input ->
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(8 * 1024)
+                var total = 0
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    require(total <= MAX_MANIFEST_BYTES) { "Checksum manifest is too large" }
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray()
+            }
+            return bytes.toString(Charsets.UTF_8)
+        }
+    }
+
+    private const val MAX_MANIFEST_BYTES = 2 * 1024 * 1024
+    private const val MAX_DESKTOP_PACKAGE_BYTES = 2L * 1024L * 1024L * 1024L
+
+    /** Resolve exactly one GNU sha256sum entry for a safe asset basename. */
+    internal fun expectedSha256(manifest: String, fileName: String): String {
+        require(isSafeAssetName(fileName)) { "Invalid update asset name" }
+        val matches = manifest.lineSequence().mapNotNull { line ->
+            val match = Regex("^([a-fA-F0-9]{64})[ *](.+?)\\s*$").matchEntire(line) ?: return@mapNotNull null
+            val listedName = match.groupValues[2].trimStart().removePrefix("./")
+            if (listedName == fileName) match.groupValues[1].lowercase() else null
+        }.toList()
+        require(matches.size == 1) { "Checksum for $fileName is missing or duplicated" }
+        return matches.single()
+    }
+
+    /** Validate and normalize a GitHub asset digest field when present. */
+    internal fun normalizeDigest(value: String?): String? {
+        if (value.isNullOrBlank()) return null
+        val digest = value.removePrefix("sha256:").lowercase()
+        require(digest.matches(Regex("[a-f0-9]{64}"))) { "Unsupported release asset digest" }
+        return digest
+    }
+
+    /** The release notes as plain text: comments gone, heading marks and emphasis dropped. */
+    fun plainNotes(markdown: String): String {
+        var text = markdown
+        while (true) {
+            val open = text.indexOf("<!--")
+            if (open < 0) break
+            val close = text.indexOf("-->", open + 4)
+            text = if (close < 0) text.substring(0, open) else text.substring(0, open) + text.substring(close + 3)
+        }
+        return text.lineSequence()
+            .map { line -> line.trimEnd().trimStart('#').let { if (it.length < line.trimEnd().length) it.trimStart() else it } }
+            .map { it.replace("**", "").replace("`", "") }
+            .joinToString("\n")
+            .replace("\n\n\n", "\n\n")
+            .trim()
+    }
+}
+}0"
+        """.trimIndent() + "\n"
+        helper.writeText(script)
+        require(helper.setExecutable(true, true) || helper.canExecute()) { "Cannot make updater helper executable" }
+        val process = ProcessBuilder("sh", helper.absolutePath, ProcessHandle.current().pid().toString(), runningImage.absolutePath, staged.absolutePath)
+            .redirectInput(ProcessBuilder.Redirect.from(File("/dev/null")))
+            .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+            .redirectError(ProcessBuilder.Redirect.DISCARD)
+            .start()
+        require(process.isAlive) { "Could not start AppImage update helper" }
+        return helper
+    }
     internal fun canOpenSystemInstaller(fileName: String): Boolean =
         fileName.substringAfterLast('.', "").lowercase() in setOf("msi", "exe", "deb", "rpm", "dmg")
 
