@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -26,6 +27,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.webkit.ProfileStore
 import androidx.webkit.UserAgentMetadata
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
@@ -61,6 +63,14 @@ import com.varuna.rustify.webplayer.WebUserAgents
 fun SpotifyLoginWebView(onLoginSuccess: (String) -> Unit, onCancel: () -> Unit) {
     var failure by remember { mutableStateOf<String?>(null) }
     var webView by remember { mutableStateOf<WebView?>(null) }
+    DisposableEffect(Unit) {
+        onDispose {
+            webView?.let { view ->
+                view.stopLoading()
+                view.destroy()
+            }
+        }
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -94,6 +104,14 @@ fun SpotifyLoginWebView(onLoginSuccess: (String) -> Unit, onCancel: () -> Unit) 
         AndroidView(
             factory = { context ->
                 WebView(context).apply {
+                    // Isolate Spotify's long-lived sign-in cookies from the app's general browsing
+                    // session. The named profile survives this WebView being destroyed and is reused
+                    // on the next login attempt.
+                    if (hasSpotifyLoginProfiles()) {
+                        ProfileStore.getInstance().getOrCreateProfile(SPOTIFY_LOGIN_PROFILE)
+                        WebViewCompat.setProfile(this, SPOTIFY_LOGIN_PROFILE)
+                    }
+                    val cookieJar = spotifyCookieJar(this)
                     // Compose's AndroidView attaches its child with WRAP_CONTENT layout params and
                     // sizes it through the modifier instead. WebView does not go along with that:
                     // AwLayoutSizer reads the params, not the measure spec, and a WRAP_CONTENT
@@ -116,8 +134,8 @@ fun SpotifyLoginWebView(onLoginSuccess: (String) -> Unit, onCancel: () -> Unit) 
 
                     // `sp_dc` is the entire point of this screen, and the cross-site hop to
                     // open.spotify.com is where it is set. Third-party cookies are off by default.
-                    CookieManager.getInstance().setAcceptCookie(true)
-                    CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                    cookieJar.setAcceptCookie(true)
+                    cookieJar.setAcceptThirdPartyCookies(this, true)
 
                     webChromeClient = object : android.webkit.WebChromeClient() {
                         override fun onConsoleMessage(
@@ -146,7 +164,7 @@ fun SpotifyLoginWebView(onLoginSuccess: (String) -> Unit, onCancel: () -> Unit) 
                             if (loginAlreadyDone) return
 
                             if (url != null && url.contains("spotify.com")) {
-                                val cookies = CookieManager.getInstance().getCookie(url)
+                                val cookies = cookieJar.getCookie(url)
                                 if (cookies != null && cookies.contains("sp_dc=")) {
                                     val spDc = cookies.split(";")
                                         .map { it.trim() }
@@ -223,6 +241,15 @@ fun SpotifyLoginWebView(onLoginSuccess: (String) -> Unit, onCancel: () -> Unit) 
         )
     }
 }
+
+private fun hasSpotifyLoginProfiles() = WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)
+
+// Lint does not follow the feature check into the helper.
+@SuppressLint("RequiresFeature")
+private fun spotifyCookieJar(view: WebView): CookieManager =
+    if (hasSpotifyLoginProfiles()) WebViewCompat.getProfile(view).cookieManager else CookieManager.getInstance()
+
+private const val SPOTIFY_LOGIN_PROFILE = "spotify-sign-in"
 
 private const val SPOTIFY_LOGIN_URL =
     "https://accounts.spotify.com/en/login?continue=https%3A%2F%2Fopen.spotify.com%2F"
