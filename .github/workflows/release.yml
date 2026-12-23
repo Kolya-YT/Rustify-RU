@@ -5,8 +5,8 @@ name: release
 #
 # - the release is created as a draft (or, if the tag already has one, its files are replaced);
 # - the Docker image is pushed only when the repository variable PUBLISH_DOCKER is "true";
-# - the APKs are built here only when the signing key is a secret (ANDROID_KEYSTORE_B64 and
-#   friends); otherwise attach the ones built at home with `gh release upload <tag> *.apk`.
+# - Android release builds require the production signing keystore secrets. The workflow fails
+#   closed when they are missing; debug-signed APKs are never attached to a release.
 #
 # Run it from a tag push (v*) or by hand with the tag to build.
 
@@ -282,14 +282,12 @@ jobs:
             ${{ env.IMAGE }}:${{ env.TAG }}
             ${{ env.IMAGE }}:latest
 
-  # One APK per ABI (arm64-v8a, armeabi-v7a, x86_64). A release keystore is optional:
-  # without it we still produce installable preview APKs signed with the CI debug key, clearly marked as non-production.
+  # Production-signed APK per ABI. Missing credentials fail closed; never publish debug-signed updates.
   android:
     needs: prepare
     runs-on: ubuntu-latest
     env:
       TAG: ${{ needs.prepare.outputs.tag }}
-      HAS_KEY: ${{ secrets.ANDROID_KEYSTORE_B64 != '' }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -302,7 +300,7 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v5
-      - name: Build Android APKs
+      - name: Build production-signed Android APKs
         shell: bash
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
@@ -314,8 +312,14 @@ jobs:
           DRIVE_APPAUTH_CLIENT_SECRET: ${{ secrets.DRIVE_APPAUTH_CLIENT_SECRET }}
         run: |
           set -euo pipefail
-          # bindgen (used by rquickjs-sys for Android ABI bindings) needs the host
-          # libclang shared library. The NDK's clang binary alone is not sufficient.
+          # Never fall back to a per-run debug key: it cannot update an existing installation.
+          for name in KEYSTORE_B64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::Required Android signing secret is missing: ANDROID_${name}"
+              exit 1
+            fi
+          done
+
           sudo apt-get update -qq
           sudo apt-get install -y -qq libclang-dev
           LIBCLANG_REAL="$(find -L /usr/lib /usr/local/lib -type f \( -name 'libclang.so' -o -name 'libclang.so.*' \) -print -quit 2>/dev/null || true)"
@@ -329,7 +333,6 @@ jobs:
           ln -sf "$LIBCLANG_REAL" "$RUNNER_TEMP/libclang/libclang.so"
           export LIBCLANG_PATH="$RUNNER_TEMP/libclang"
           test -r "$LIBCLANG_PATH/libclang.so"
-          echo "Using libclang: $LIBCLANG_REAL (LIBCLANG_PATH=$LIBCLANG_PATH)"
 
           cargo install cargo-ndk --locked
           {
@@ -337,24 +340,25 @@ jobs:
             echo "drive_appauth_client_id=$DRIVE_APPAUTH_CLIENT_ID"
             echo "drive_appauth_client_secret=$DRIVE_APPAUTH_CLIENT_SECRET"
           } > local.properties
-          if [ "$HAS_KEY" = "true" ]; then
-            echo "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/release.jks"
-            ./gradlew :app:assembleRelease --no-daemon \
-              -Pandroid.injected.signing.store.file="$RUNNER_TEMP/release.jks" \
-              -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
-              -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
-              -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
-            suffix=""
-          else
-            echo "::warning::Production keystore is not configured; producing debug-key-signed preview APKs. Do not publish these as updates."
-            RUSTIFY_RELEASE_DEBUG_SIGNING=true ./gradlew :app:assembleRelease --no-daemon
-            suffix="-debug-signed"
-          fi
+
+          echo "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/release.jks"
+          keytool -list -keystore "$RUNNER_TEMP/release.jks" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
+          ./gradlew :app:assembleRelease --no-daemon \
+            -Pandroid.injected.signing.store.file="$RUNNER_TEMP/release.jks" \
+            -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
+            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+            -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
+
           mkdir -p release-out
           for abi in arm64-v8a armeabi-v7a x86_64; do
             apk="$(find app/build/outputs/apk/release -maxdepth 1 -type f -name "app-$abi-release*.apk" -print -quit)"
-            test -n "$apk"
-            cp "$apk" "release-out/Rustify-${TAG#v}-android-$abi$suffix.apk"
+            if [ -z "$apk" ]; then
+              echo "::error::Missing release APK for ABI: $abi"
+              exit 1
+            fi
+            apksigner="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -n1)/apksigner"
+            "$apksigner" verify --verbose "$apk"
+            cp "$apk" "release-out/Rustify-${TAG#v}-android-$abi.apk"
           done
           rm -f "$RUNNER_TEMP/release.jks"
           ls -l release-out
@@ -392,10 +396,14 @@ jobs:
               exit 1
             fi
           }
-          # Android: all supported ABIs.
-          require_file "*-android-arm64-v8a*.apk"
-          require_file "*-android-armeabi-v7a*.apk"
-          require_file "*-android-x86_64*.apk"
+          # Android: production APKs only; debug-signed files are forbidden.
+          require_file "*-android-arm64-v8a.apk"
+          require_file "*-android-armeabi-v7a.apk"
+          require_file "*-android-x86_64.apk"
+          if compgen -G "out/*-debug-signed.apk" > /dev/null; then
+            echo "::error::Debug-signed APKs must never be published."
+            exit 1
+          fi
           require_file "*-windows-x86_64.msi"
           require_file "*-windows-x86_64-setup.exe"
           require_file "*-windows-x86_64-portable.zip"
