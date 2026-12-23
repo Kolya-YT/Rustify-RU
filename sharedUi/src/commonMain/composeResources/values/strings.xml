@@ -1039,4 +1039,5 @@
     <string name="jam_connected">Connected</string>
     <string name="jam_leaving">Leaving room…</string>
     <string name="jam_host_participant">%1$s · host</string>
+    <string name="jam_error">Room error: %1$s</string>
 </resources>
