@@ -35,7 +35,10 @@ object DesktopUpdate {
         val body: String,
         val htmlUrl: String,
         val assets: List<String>,
+        val assetDetails: List<ReleaseAsset> = emptyList(),
     )
+
+    data class ReleaseAsset(val name: String, val downloadUrl: String, val size: Long, val digest: String? = null)
 
     /** A newer release with a package for this computer. */
     data class UpdateInfo(
@@ -46,6 +49,10 @@ object DesktopUpdate {
         val htmlUrl: String,
         /** The file to download from the page, for this system and architecture. */
         val asset: String?,
+        val downloadUrl: String? = null,
+        val assetSize: Long = 0L,
+        val checksumUrl: String? = null,
+        val checksumDigest: String? = null,
     )
 
     private val client by lazy {
@@ -93,6 +100,12 @@ object DesktopUpdate {
             assets = if (assets == null) emptyList() else (0 until assets.length()).mapNotNull {
                 assets.optJSONObject(it)?.optString("name")?.takeIf { name -> name.isNotBlank() }
             },
+            assetDetails = if (assets == null) emptyList() else (0 until assets.length()).mapNotNull { index ->
+                val item = assets.optJSONObject(index) ?: return@mapNotNull null
+                val name = item.optString("name").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val url = item.optString("browser_download_url").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                ReleaseAsset(name, url, item.optLong("size"), item.optString("digest").takeIf { it.startsWith("sha256:") }?.removePrefix("sha256:"))
+            },
         )
     }
 
@@ -114,6 +127,16 @@ object DesktopUpdate {
             }.trim(),
             htmlUrl = latest.htmlUrl,
             asset = platform?.let { packageFor(latest.assets, it, preference) },
+            downloadUrl = platform?.let { packageFor(latest.assets, it, preference) }?.let { name ->
+                latest.assetDetails.firstOrNull { it.name == name }?.downloadUrl
+            },
+            assetSize = platform?.let { packageFor(latest.assets, it, preference) }?.let { name ->
+                latest.assetDetails.firstOrNull { it.name == name }?.size
+            } ?: 0L,
+            checksumUrl = latest.assetDetails.firstOrNull { it.name.equals("SHA256SUMS", true) }?.downloadUrl,
+            checksumDigest = platform?.let { packageFor(latest.assets, it, preference) }?.let { name ->
+                latest.assetDetails.firstOrNull { it.name == name }?.digest
+            },
         )
     }
 
