@@ -270,6 +270,18 @@ object DesktopUpdate {
         }
     }
 
+    /** Hand a verified native installer to the OS package handler without invoking a shell. */
+    fun openSystemInstaller(file: File) {
+        require(file.isFile) { "Verified update package does not exist" }
+        val extension = file.name.substringAfterLast('.', "").lowercase()
+        require(extension in setOf("msi", "exe", "deb", "rpm", "dmg")) {
+            "This package format must be installed manually from the download folder"
+        }
+        require(java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
+            "The system installer is not available"
+        }
+        java.awt.Desktop.getDesktop().open(file)
+    }
     /** Open the staging directory in the system file manager; never execute the package. */
     fun openDownloadFolder(file: File) {
         require(file.isFile) { "Verified update package does not exist" }
