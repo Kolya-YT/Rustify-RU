@@ -154,10 +154,9 @@ jobs:
   # Unsigned .ipa for AltStore/SideStore, which sign it with the user's own Apple ID (docs 25 §6).
   ios:
     needs: prepare
-    env:
-      TAG: ${{ needs.prepare.outputs.tag }}
     runs-on: macos-latest
     env:
+      TAG: ${{ needs.prepare.outputs.tag }}
       IOS_TARGETS: iosArm64
     steps:
       - uses: actions/checkout@v5
@@ -335,10 +334,9 @@ jobs:
   # without it we still produce installable preview APKs signed with the CI debug key, clearly marked as non-production.
   android:
     needs: prepare
-    env:
-      TAG: ${{ needs.prepare.outputs.tag }}
     runs-on: ubuntu-latest
     env:
+      TAG: ${{ needs.prepare.outputs.tag }}
       HAS_KEY: ${{ secrets.ANDROID_KEYSTORE_B64 != '' }}
     steps:
       - uses: actions/checkout@v5
