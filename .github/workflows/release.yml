@@ -335,6 +335,14 @@ jobs:
           DRIVE_APPAUTH_CLIENT_SECRET: ${{ secrets.DRIVE_APPAUTH_CLIENT_SECRET }}
         run: |
           set -euo pipefail
+          # bindgen (used by rquickjs-sys for Android ABI bindings) needs the host
+          # libclang shared library. The NDK's clang binary alone is not sufficient.
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libclang-dev
+          LIBCLANG_PATH="$(dirname "$(find /usr/lib/llvm-* -type f -name libclang.so -print -quit)")"
+          test -n "$LIBCLANG_PATH" && test -f "$LIBCLANG_PATH/libclang.so"
+          export LIBCLANG_PATH
+
           cargo install cargo-ndk --locked
           {
             echo "default_web_client_id=$DEFAULT_WEB_CLIENT_ID"
