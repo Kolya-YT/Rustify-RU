@@ -189,19 +189,23 @@ object DesktopUpdate {
         return numbers + List(3 - numbers.size) { 0 }
     }
 
+    private fun buildNumber(s: String): Int =
+        Regex("(?:^|[-+])build[._-]?(\\d+)", RegexOption.IGNORE_CASE)
+            .find(s)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+
     private fun versionKey(s: String): Long {
         val v = parseVersion(s)
         if (v.isEmpty()) return -1L
-        return v[0] * 1_000_000L + v[1] * 1_000L + v[2]
+        return v[0] * 1_000_000_000L + v[1] * 1_000_000L + v[2] * 1_000L + buildNumber(s)
     }
 
-    /** True when [latest] is strictly greater than [current], number by number. */
+    /** Compare semantic version and Rustify build suffix (v5.8.3b-build.17). */
     fun isNewer(latest: String, current: String): Boolean {
         val a = parseVersion(latest)
         val b = parseVersion(current)
         if (a.isEmpty() || b.isEmpty()) return false
         for (i in 0 until 3) if (a[i] != b[i]) return a[i] > b[i]
-        return false
+        return buildNumber(latest) > buildNumber(current)
     }
 
     /**

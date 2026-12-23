@@ -10,6 +10,14 @@ class AppUpdateChecksumTest {
     private val digest = "a".repeat(64)
 
     @Test
+    fun buildNumberIsComparedWhenSemanticVersionIsUnchanged() {
+        org.junit.Assert.assertTrue(AppUpdate.isNewer("v5.8.3b-build.17", "5.8.3b"))
+        org.junit.Assert.assertTrue(AppUpdate.isNewer("v5.8.3b-build.17", "v5.8.3b-build.16"))
+        org.junit.Assert.assertFalse(AppUpdate.isNewer("v5.8.3b-build.16", "v5.8.3b-build.17"))
+        org.junit.Assert.assertFalse(AppUpdate.isNewer("v5.8.3b-build.17", "v5.8.3b-build.17"))
+    }
+
+    @Test
     fun parsesExactAssetFromSha256Sums() {
         val manifest = "$digest  Rustify-5.8.4-arm64-v8a.apk\n${"b".repeat(64)}  other.apk\n"
         assertEquals(digest, AppUpdate.expectedSha256(manifest, "Rustify-5.8.4-arm64-v8a.apk"))
