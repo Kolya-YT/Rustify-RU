@@ -228,8 +228,13 @@ val cargoHome = System.getenv("CARGO_HOME") ?: (System.getProperty("user.home") 
 val cargoPath = file("$cargoHome/bin/$cargoExecutableName")
 val cargoCommand: String = if (cargoPath.exists()) cargoPath.absolutePath else cargoExecutableName
 
-// Get the number of CPU cores for parallel compilation
+// Keep native builds bounded: buildRustCoreAll can schedule three ABI tasks at once,
+// so giving each Cargo process every host CPU oversubscribes the runner and can exhaust RAM.
 val cpuCount = Runtime.getRuntime().availableProcessors()
+val cargoJobs = System.getenv("RUSTIFY_CARGO_JOBS")
+    ?.toIntOrNull()
+    ?.coerceIn(1, cpuCount.coerceAtLeast(1))
+    ?: maxOf(1, minOf(2, cpuCount / targets.size.coerceAtLeast(1)))
 
 // Dynamically register an individual Gradle 'Exec' task for each specified architecture
 targets.forEach { target ->
@@ -302,7 +307,7 @@ targets.forEach { target ->
             "-t", target,
             "-o", "../app/src/main/jniLibs",
             "build", "--release",
-            "-j", cpuCount.toString() // Use all available CPU cores for compilation
+            "-j", cargoJobs.toString() // Bound per-ABI parallelism; three ABI tasks may run together
         )
     }
 }
