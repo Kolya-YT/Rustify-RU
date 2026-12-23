@@ -228,6 +228,7 @@ object DesktopUpdate {
         try {
             val request = Request.Builder().url(url).header("User-Agent", "Rustify-Updater").build()
             client.newCall(request).execute().use { response ->
+                require(isTrustedDownloadUrl(response.request.url.toString())) { "Untrusted redirected download URL" }
                 if (!response.isSuccessful) error("Download HTTP ${response.code}")
                 val body = response.body
                 val total = body.contentLength().takeIf { it > 0 } ?: info.assetSize.takeIf { it > 0 } ?: -1L
@@ -278,6 +279,7 @@ object DesktopUpdate {
     private fun getText(url: String): String {
         val request = Request.Builder().url(url).header("User-Agent", "Rustify-Updater").build()
         client.newCall(request).execute().use { response ->
+            require(isTrustedDownloadUrl(response.request.url.toString())) { "Untrusted redirected checksum URL" }
             if (!response.isSuccessful) error("Checksum manifest HTTP ${response.code}")
             return response.body.string()
         }
