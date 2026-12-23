@@ -202,6 +202,89 @@ object DesktopUpdate {
         return false
     }
 
+    /**
+     * Download a desktop package into a staging directory and return it only after SHA-256
+     * verification. Installation is deliberately separate and remains OS/package-manager specific.
+     */
+    suspend fun downloadVerified(
+        info: UpdateInfo,
+        directory: File,
+        onProgress: (Float) -> Unit = {},
+    ): File = withContext(Dispatchers.IO) {
+        val name = info.asset ?: error("No desktop package selected")
+        require(File(name).name == name && name.isNotBlank()) { "Invalid update asset name" }
+        val url = info.downloadUrl ?: error("Release asset has no download URL")
+        require(isTrustedDownloadUrl(url)) { "Untrusted release download URL" }
+        val expected = info.checksumDigest ?: run {
+            val manifestUrl = info.checksumUrl ?: error("Release has no checksum manifest")
+            require(isTrustedDownloadUrl(manifestUrl)) { "Untrusted checksum manifest URL" }
+            expectedSha256(getText(manifestUrl), name)
+        }
+        require(expected.matches(Regex("[a-f0-9]{64}"))) { "Invalid expected SHA-256" }
+        require(directory.exists() || directory.mkdirs()) { "Cannot create update staging directory" }
+        require(directory.isDirectory) { "Update staging path is not a directory" }
+        val temporary = File.createTempFile("rustify-update-", ".part", directory)
+        val target = File(directory, name)
+        try {
+            val request = Request.Builder().url(url).header("User-Agent", "Rustify-Updater").build()
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) error("Download HTTP ${response.code}")
+                val body = response.body
+                val total = body.contentLength().takeIf { it > 0 } ?: info.assetSize.takeIf { it > 0 } ?: -1L
+                require(total <= MAX_DESKTOP_PACKAGE_BYTES || total < 0) { "Package exceeds maximum allowed size" }
+                body.byteStream().use { input ->
+                    temporary.outputStream().buffered().use { output ->
+                        val buffer = ByteArray(128 * 1024)
+                        var downloaded = 0L
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            downloaded += count
+                            require(downloaded <= MAX_DESKTOP_PACKAGE_BYTES) { "Package exceeds maximum allowed size" }
+                            output.write(buffer, 0, count)
+                            if (total > 0) onProgress((downloaded.toFloat() / total).coerceIn(0f, 1f)) else onProgress(-1f)
+                        }
+                    }
+                }
+            }
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+            temporary.inputStream().buffered().use { input ->
+                val buffer = ByteArray(128 * 1024)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    digest.update(buffer, 0, count)
+                }
+            }
+            val actual = digest.digest().joinToString("") { "%02x".format(it) }
+            require(actual == expected) { "Downloaded package SHA-256 verification failed" }
+            if (target.exists() && !target.delete()) error("Cannot replace previous staged package")
+            if (!temporary.renameTo(target)) error("Cannot finalize verified package")
+            target
+        } catch (error: Exception) {
+            temporary.delete()
+            target.delete()
+            throw error
+        }
+    }
+
+    private fun isTrustedDownloadUrl(value: String): Boolean = runCatching {
+        val uri = java.net.URI(value)
+        uri.scheme == "https" && uri.host?.lowercase() in setOf(
+            "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"
+        )
+    }.getOrDefault(false)
+
+    private fun getText(url: String): String {
+        val request = Request.Builder().url(url).header("User-Agent", "Rustify-Updater").build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) error("Checksum manifest HTTP ${response.code}")
+            return response.body.string()
+        }
+    }
+
+    private const val MAX_DESKTOP_PACKAGE_BYTES = 2L * 1024L * 1024L * 1024L
+
     /** Resolve exactly one GNU sha256sum entry for a safe asset basename. */
     internal fun expectedSha256(manifest: String, fileName: String): String {
         require(fileName.isNotBlank() && File(fileName).name == fileName) { "Invalid update asset name" }
