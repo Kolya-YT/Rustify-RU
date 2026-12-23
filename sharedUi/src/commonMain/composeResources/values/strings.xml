@@ -1037,4 +1037,6 @@
     <string name="ytm_home_refresh">Refresh</string>
     <string name="jam_code">Room code</string>
     <string name="jam_connected">Connected</string>
+    <string name="jam_host">%1$s · host</string>
+    <string name="jam_leaving">Leaving room…</string>
 </resources>
