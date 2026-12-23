@@ -33,17 +33,17 @@ class DesktopDjListener : DjListener {
             [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new()
             Add-Type -AssemblyName System.Speech
             try {
-              $culture = [System.Globalization.CultureInfo]::GetCultureInfo('$locale')
-              $recognizer = [System.Speech.Recognition.SpeechRecognitionEngine]::new($culture)
-              $recognizer.LoadGrammar([System.Speech.Recognition.DictationGrammar]::new())
-              $recognizer.SetInputToDefaultAudioDevice()
-              $result = $recognizer.Recognize([TimeSpan]::FromSeconds(15))
-              if ($null -ne $result -and -not [string]::IsNullOrWhiteSpace($result.Text)) {
-                [Console]::WriteLine($result.Text)
+              ${'$'}culture = [System.Globalization.CultureInfo]::GetCultureInfo('$locale')
+              ${'$'}recognizer = [System.Speech.Recognition.SpeechRecognitionEngine]::new(${'$'}culture)
+              ${'$'}recognizer.LoadGrammar([System.Speech.Recognition.DictationGrammar]::new())
+              ${'$'}recognizer.SetInputToDefaultAudioDevice()
+              ${'$'}result = ${'$'}recognizer.Recognize([TimeSpan]::FromSeconds(15))
+              if ($null -ne ${'$'}result -and -not [string]::IsNullOrWhiteSpace(${'$'}result.Text)) {
+                [Console]::WriteLine(${'$'}result.Text)
               }
-              $recognizer.Dispose()
+              ${'$'}recognizer.Dispose()
             } catch {
-              [Console]::Error.WriteLine($_.Exception.Message)
+              [Console]::Error.WriteLine(${'$'}_.Exception.Message)
               exit 2
             }
         """.trimIndent()
