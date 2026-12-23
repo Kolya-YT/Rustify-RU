@@ -420,6 +420,9 @@ jobs:
           require_file "rustify-server-*-linux-armv7.tar.gz"
           echo "Verified complete release payload:"
           find out -maxdepth 1 -type f -printf '%f\\n' | sort
+          # The desktop updater verifies the exact downloaded package before it can be installed.
+          # Generate this only after every required platform artifact has passed the checks above.
+          (cd out && sha256sum -- *.apk *.msi *.exe *.zip *.deb *.rpm *.AppImage *.tar.gz *.dmg > SHA256SUMS)
       - name: Publish GitHub Release
         shell: bash
         env:
