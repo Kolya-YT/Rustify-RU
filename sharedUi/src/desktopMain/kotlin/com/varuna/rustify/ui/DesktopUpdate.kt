@@ -84,7 +84,9 @@ object DesktopUpdate {
             .build()
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) error("GitHub HTTP ${response.code}")
-            return response.body.string()
+            val bytes = response.body.byteStream().use { it.readNBytes((MAX_MANIFEST_BYTES + 1).toInt()) }
+            require(bytes.size <= MAX_MANIFEST_BYTES) { "Checksum manifest is too large" }
+            return bytes.toString(Charsets.UTF_8)
         }
     }
 
@@ -259,12 +261,22 @@ object DesktopUpdate {
             }
             val actual = digest.digest().joinToString("") { "%02x".format(it) }
             require(actual == expected) { "Downloaded package SHA-256 verification failed" }
-            if (target.exists() && !target.delete()) error("Cannot replace previous staged package")
-            if (!temporary.renameTo(target)) error("Cannot finalize verified package")
+            // Preserve a previously verified package until the new one is fully committed.
+            val backup = if (target.exists()) File.createTempFile("rustify-update-previous-", ".bak", directory) else null
+            if (backup != null) {
+                if (!backup.delete() || !target.renameTo(backup)) error("Cannot preserve previous staged package")
+            }
+            if (!temporary.renameTo(target)) {
+                if (backup != null && !backup.renameTo(target)) {
+                    error("Cannot finalize package and cannot restore previous verified package: ${backup.absolutePath}")
+                }
+                error("Cannot finalize verified package")
+            }
+            backup?.delete()
             target
         } catch (error: Exception) {
             temporary.delete()
-            target.delete()
+            // Never delete target here: it may be a valid package from an earlier successful run.
             throw error
         }
     }
