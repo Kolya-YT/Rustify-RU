@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.varuna.rustify.bridge.FullTrack
 import com.varuna.rustify.bridge.SpotifyRepository
+import com.varuna.rustify.bridge.YtMusicRepository
 import com.varuna.rustify.dj.DjAutoController
 import com.varuna.rustify.dj.DjEngine
 import com.varuna.rustify.dj.DjMode
@@ -88,6 +89,8 @@ fun DjScreen(
     val player = LocalPlayer.current
     val scope = rememberCoroutineScope()
     val green = Color(0xFF1DB954)
+    val ytmRepo = remember(platform.filesDir) { YtMusicRepository(platform.filesDir) }
+    var musicCatalog by remember { mutableStateOf(DjSettings.musicCatalog(platform)) }
 
     var request by remember { mutableStateOf("") }
     var isLoading by remember { mutableStateOf(false) }
@@ -126,7 +129,10 @@ fun DjScreen(
         resultTracks = emptyList()
         scope.launch {
             runCatching {
-                val engine = DjEngine(platform, spotifyRepo) { services.localDjProvider() }
+                val engine = DjEngine(
+                    platform, spotifyRepo, { services.localDjProvider() },
+                    ytmRepo = ytmRepo, musicCatalog = musicCatalog
+                )
                 engine.run(request = requestText, nowPlaying = nowPlaying, queue = queue)
             }.onSuccess { res ->
                 intro = res.intro
@@ -252,6 +258,27 @@ fun DjScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(Modifier.padding(16.dp)) {
+                    Text("Источник рекомендаций", color = Color.Gray, fontSize = 12.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp, bottom = 10.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                musicCatalog = "spotify"
+                                DjSettings.setMusicCatalog(platform, musicCatalog)
+                            },
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                contentColor = if (musicCatalog == "spotify") green else Color.LightGray
+                            )
+                        ) { Text("Spotify") }
+                        OutlinedButton(
+                            onClick = {
+                                musicCatalog = "ytm"
+                                DjSettings.setMusicCatalog(platform, musicCatalog)
+                            },
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                contentColor = if (musicCatalog == "ytm") green else Color.LightGray
+                            )
+                        ) { Text("YouTube Music") }
+                    }
                     OutlinedTextField(
                         value = request,
                         onValueChange = { request = it },
