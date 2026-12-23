@@ -19,6 +19,13 @@ class DesktopDjVoiceTest {
     }
 
     @Test
+    fun russianNeuralVoicesAreAvailable() {
+        assertTrue(DjSettings.EDGE_VOICES.any { it.first == "ru-RU-SvetlanaNeural" })
+        assertTrue(DjSettings.EDGE_VOICES.any { it.first == "ru-RU-DmitryNeural" })
+        assertTrue(DjSettings.EDGE_VOICES.any { it.first == "ru-RU-DariyaNeural" })
+    }
+
+    @Test
     fun onlineTtsChunkingPreservesWords() {
         val text = "One two three four five six seven eight nine ten eleven twelve thirteen"
         val chunks = OnlineDjTts.chunkForTts(text, maxLen = 20)
