@@ -24,16 +24,41 @@ permissions:
   packages: write
 
 env:
-  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+  TAG: ${{ github.event_name == 'workflow_dispatch' && (startsWith(github.event.inputs.tag, 'v') && github.event.inputs.tag || format('v{0}', github.event.inputs.tag)) || github.ref_name }}
   # Drive's sign-in on the desktop, iOS and the web (generateDriveClient reads these). Without them
   # those builds ship with no Drive, as 5.0.0's APKs did.
   DRIVE_APPAUTH_CLIENT_ID: ${{ secrets.DRIVE_APPAUTH_CLIENT_ID }}
   DRIVE_APPAUTH_CLIENT_SECRET: ${{ secrets.DRIVE_APPAUTH_CLIENT_SECRET }}
 
 jobs:
+  # For manual runs, create the requested version tag on the selected main commit.
+  # Tag-push runs already have their tag and skip this job.
+  prepare:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Create version tag if missing
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
+            echo "Tag $TAG already exists; keeping it."
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -a "$TAG" "$GITHUB_SHA" -m "Rustify $TAG"
+            git push origin "refs/tags/$TAG"
+          fi
   # Windows: .msi, setup .exe, portable .zip. Linux: .deb, .rpm, .AppImage, portable .tar.gz.
   # macOS: .dmg for Apple Silicon and for Intel. Each is jpackage on its own host.
   desktop:
+    needs: prepare
     strategy:
       fail-fast: false
       matrix:
@@ -110,6 +135,7 @@ jobs:
 
   # Unsigned .ipa for AltStore/SideStore, which sign it with the user's own Apple ID (docs 25 §6).
   ios:
+    needs: prepare
     runs-on: macos-latest
     env:
       IOS_TARGETS: iosArm64
@@ -150,6 +176,7 @@ jobs:
 
   # The interface in a browser, which goes inside every server package and the image.
   web:
+    needs: prepare
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -281,6 +308,7 @@ jobs:
   # One APK per ABI (arm64-v8a, armeabi-v7a, x86_64). A release keystore is optional:
   # without it we still produce installable preview APKs signed with the CI debug key, clearly marked as non-production.
   android:
+    needs: prepare
     runs-on: ubuntu-latest
     env:
       HAS_KEY: ${{ secrets.ANDROID_KEYSTORE_B64 != '' }}
