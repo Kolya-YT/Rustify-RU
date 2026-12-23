@@ -114,16 +114,21 @@ class DesktopUpdateTest {
     @Test
     fun parsesExactDesktopAssetChecksum() {
         val digest = "a".repeat(64)
-        assertEquals(digest, DesktopUpdate.expectedSha256("$digest  Rustify-5.1.0-windows-x86_64.msi\\n", "Rustify-5.1.0-windows-x86_64.msi"))
-        assertEquals(digest, DesktopUpdate.expectedSha256("$digest *./Rustify.AppImage\\n", "Rustify.AppImage"))
+        assertEquals(digest, DesktopUpdate.expectedSha256("$digest  Rustify-5.1.0-windows-x86_64.msi\n", "Rustify-5.1.0-windows-x86_64.msi"))
+        assertEquals(digest, DesktopUpdate.expectedSha256("$digest *./Rustify.AppImage\n", "Rustify.AppImage"))
+        // A real release manifest uses one entry per line and may be emitted with CRLF.
+        assertEquals(
+            digest,
+            DesktopUpdate.expectedSha256("$digest  Rustify-5.1.0-windows-x86_64.msi\r\n${"b".repeat(64)}  other.deb\r\n", "Rustify-5.1.0-windows-x86_64.msi"),
+        )
     }
 
     @Test
     fun rejectsMissingDuplicateAndUnsafeDesktopChecksums() {
         val digest = "a".repeat(64)
-        assertFailsWith<IllegalArgumentException> { DesktopUpdate.expectedSha256("$digest  other.deb\\n", "rustify.deb") }
-        assertFailsWith<IllegalArgumentException> { DesktopUpdate.expectedSha256("$digest  rustify.deb\\n$digest  rustify.deb\\n", "rustify.deb") }
-        assertFailsWith<IllegalArgumentException> { DesktopUpdate.expectedSha256("$digest  ../rustify.deb\\n", "../rustify.deb") }
+        assertFailsWith<IllegalArgumentException> { DesktopUpdate.expectedSha256("$digest  other.deb\n", "rustify.deb") }
+        assertFailsWith<IllegalArgumentException> { DesktopUpdate.expectedSha256("$digest  rustify.deb\n$digest  rustify.deb\n", "rustify.deb") }
+        assertFailsWith<IllegalArgumentException> { DesktopUpdate.expectedSha256("$digest  ../rustify.deb\n", "../rustify.deb") }
     }
 
     @Test
