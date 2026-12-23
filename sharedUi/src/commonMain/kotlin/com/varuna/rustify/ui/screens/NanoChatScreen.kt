@@ -141,7 +141,7 @@ fun NanoChatScreen(
                 else appString(Res.string.nano_chat_done_results, action.query) to found
             }
             is ChatAction.Dj -> {
-                val result = DjEngine(platform, spotifyRepo) { services.localDjProvider() }.run(request = action.request, nowPlaying = nowPlaying, queue = queue)
+                val result = DjEngine(platform, spotifyRepo, { services.localDjProvider() }).run(request = action.request, nowPlaying = nowPlaying, queue = queue)
                 if (result.tracks.isEmpty()) appString(Res.string.nano_chat_done_not_found, action.request) to emptyList()
                 else {
                     onPlayTracks(result.tracks)
