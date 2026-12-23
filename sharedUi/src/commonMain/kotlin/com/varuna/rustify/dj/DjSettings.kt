@@ -13,6 +13,7 @@ object DjSettings {
     const val KEY_API_BASE_URL = "dj_api_base_url"
     const val KEY_API_MODEL = "dj_api_model"
     const val KEY_API_KEY = "dj_api_key"           // optional; blank = no key
+    const val KEY_MUSIC_CATALOG = "dj_music_catalog" // "spotify" | "ytm"
 
     /**
      * Default public OpenAI-compatible endpoint: Pollinations AI, free and without an API key. It is
@@ -21,6 +22,13 @@ object DjSettings {
      */
     const val DEFAULT_API_BASE_URL = "https://text.pollinations.ai/openai"
     const val DEFAULT_API_MODEL = "openai"
+
+    fun musicCatalog(platform: AppPlatform): String =
+        platform.prefs(PREFS).getString(KEY_MUSIC_CATALOG) ?: "spotify"
+
+    fun setMusicCatalog(platform: AppPlatform, catalog: String) {
+        platform.prefs(PREFS).putString(KEY_MUSIC_CATALOG, if (catalog == "ytm") "ytm" else "spotify")
+    }
 
     fun mode(platform: AppPlatform): DjMode {
         val prefs = platform.prefs(PREFS)
