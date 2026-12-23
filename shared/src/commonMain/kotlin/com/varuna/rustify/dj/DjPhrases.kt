@@ -3,13 +3,18 @@ package com.varuna.rustify.dj
 import com.varuna.rustify.platform.defaultLanguage
 
 /**
- * Phrases the DJ speaks (voice). They must be in the voice language (configurable separately from the
- * app language), which is why they come from this table rather than from Android resources (which
- * follow the app locale). Supported languages: es / en (fallback en). Easy to extend.
+ * Localized phrases spoken by the DJ. Keep these independent from UI resources because the
+ * spoken language can be selected separately from the application language.
  */
 object DjPhrases {
-
     private val MOOD_NAME: Map<String, Map<String, String>> = mapOf(
+        "ru" to mapOf(
+            "chill" to "что-нибудь спокойное",
+            "energetic" to "что-нибудь энергичное",
+            "happy" to "что-нибудь позитивное",
+            "focus" to "музыку для концентрации",
+            "melancholic" to "что-нибудь меланхоличное",
+        ),
         "es" to mapOf(
             "chill" to "algo tranquilo",
             "energetic" to "algo con energía",
@@ -27,28 +32,24 @@ object DjPhrases {
     )
 
     private fun lang(voiceLang: String): String {
-        val code = voiceLang.ifBlank { defaultLanguage() }.lowercase().take(2)
+        val raw = voiceLang.ifBlank { defaultLanguage() }
+        val code = raw.substringBefore('-').substringBefore('_').lowercase()
         return if (MOOD_NAME.containsKey(code)) code else "en"
     }
 
-    /** Full DJ announcement phrase for [moodId]; [first] = session start vs transition. */
     fun announce(voiceLang: String, moodId: String, first: Boolean): String {
         val l = lang(voiceLang)
         val mood = MOOD_NAME[l]?.get(moodId) ?: moodId
-        return if (first) {
-            if (l == "es") "Aquí tu DJ. Empezamos con $mood." else "Here's your DJ. Let's start with $mood."
-        } else {
-            if (l == "es") "Cambiamos de rollo: ahora $mood." else "Switching it up: now $mood."
+        return when (l) {
+            "ru" -> if (first) "Я твой диджей. Начинаем с треков под настроение: $mood." else "Меняем настроение. Теперь $mood."
+            "es" -> if (first) "Aquí tu DJ. Empezamos con $mood." else "Cambiamos de rollo: ahora $mood."
+            else -> if (first) "Here's your DJ. Let's start with $mood." else "Switching it up: now $mood."
         }
     }
 
-    /** Short test phrase for previewing a voice (in the voice language). */
-    fun previewPhrase(voiceLang: String): String {
-        val l = lang(voiceLang)
-        return when (l) {
-            "es" -> "Hola, esta es una prueba de mi voz. ¿Cómo sueno?"
-            "ja" -> "こんにちは、これは声のテストです。どう聞こえますか？"
-            else -> "Hi, this is a test of my voice. How do I sound?"
-        }
+    fun previewPhrase(voiceLang: String): String = when (lang(voiceLang)) {
+        "ru" -> "Привет! Это проверка голоса диджея. Меня хорошо слышно?"
+        "es" -> "Hola, esta es una prueba de mi voz. ¿Cómo sueno?"
+        else -> "Hi, this is a test of my voice. How do I sound?"
     }
 }
