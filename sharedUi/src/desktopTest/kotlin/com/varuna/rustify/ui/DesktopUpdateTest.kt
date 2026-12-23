@@ -195,6 +195,16 @@ class DesktopUpdateTest {
     }
 
     @Test
+    fun onlyNativeInstallerFormatsAreHandedToTheOsInstaller() {
+        listOf("setup.msi", "setup.exe", "package.deb", "package.rpm", "disk.dmg").forEach {
+            assertTrue(DesktopUpdate.canOpenSystemInstaller(it), "Expected native installer: $it")
+        }
+        listOf("portable.zip", "portable.tar.gz", "Rustify.AppImage", "payload.part", "unknown").forEach {
+            assertFalse(DesktopUpdate.canOpenSystemInstaller(it), "Must not auto-open package: $it")
+        }
+    }
+
+    @Test
     fun theNotesAsPlainText() {
         assertEquals(
             "Player\n\nFaster start and better lyrics.",
