@@ -173,19 +173,19 @@ fun DjScreen(
                 when (val command = DjVoiceCommands.parse(phrase)) {
                     DjVoiceCommand.Play -> {
                         player.play()
-                        services.djVoice.speak("Продолжаю воспроизведение.")
+                        services.djVoice.speak(DjPhrases.commandResponse(voiceLang, "play"))
                     }
                     DjVoiceCommand.Pause -> {
                         player.pause()
-                        services.djVoice.speak("Поставил на паузу.")
+                        services.djVoice.speak(DjPhrases.commandResponse(voiceLang, "pause"))
                     }
                     DjVoiceCommand.Next -> {
                         if (DjAutoController.isActive) DjAutoController.next() else player.skipToNext()
-                        services.djVoice.speak("Переключаю следующий трек.")
+                        services.djVoice.speak(DjPhrases.commandResponse(voiceLang, "next"))
                     }
                     DjVoiceCommand.Previous -> {
                         player.skipToPrevious()
-                        services.djVoice.speak("Возвращаю предыдущий трек.")
+                        services.djVoice.speak(DjPhrases.commandResponse(voiceLang, "previous"))
                     }
                     DjVoiceCommand.StopDj -> {
                         DjAutoController.stop()
