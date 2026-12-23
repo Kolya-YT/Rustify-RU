@@ -22,8 +22,8 @@ import org.json.JSONObject
  * their own, and "update available" with nothing to install would be noise.
  */
 object DesktopUpdate {
-    const val OWNER = "PabloSoage"
-    const val REPO = "Rustify"
+    const val OWNER = "Kolya-YT"
+    const val REPO = "Rustify-RU"
     const val RELEASES_PAGE = "https://github.com/$OWNER/$REPO/releases/latest"
     private const val LATEST_API = "https://api.github.com/repos/$OWNER/$REPO/releases/latest"
     private const val RELEASES_API = "https://api.github.com/repos/$OWNER/$REPO/releases?per_page=30"
