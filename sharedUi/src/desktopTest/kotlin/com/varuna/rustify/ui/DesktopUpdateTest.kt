@@ -3,6 +3,7 @@ package com.varuna.rustify.ui
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -107,6 +108,29 @@ class DesktopUpdateTest {
     fun upToDateIsNothing() {
         val releases = listOf(release("v5.0.0b", *desktopAssets("5.0.0")))
         assertNull(DesktopUpdate.pick(releases, "5.0.0", "windows-x86_64", listOf(".msi")))
+    }
+
+    @Test
+    fun parsesExactDesktopAssetChecksum() {
+        val digest = "a".repeat(64)
+        assertEquals(digest, DesktopUpdate.expectedSha256("$digest  Rustify-5.1.0-windows-x86_64.msi\\n", "Rustify-5.1.0-windows-x86_64.msi"))
+        assertEquals(digest, DesktopUpdate.expectedSha256("$digest *./Rustify.AppImage\\n", "Rustify.AppImage"))
+    }
+
+    @Test
+    fun rejectsMissingDuplicateAndUnsafeDesktopChecksums() {
+        val digest = "a".repeat(64)
+        assertFailsWith<IllegalArgumentException> { DesktopUpdate.expectedSha256("$digest  other.deb\\n", "rustify.deb") }
+        assertFailsWith<IllegalArgumentException> { DesktopUpdate.expectedSha256("$digest  rustify.deb\\n$digest  rustify.deb\\n", "rustify.deb") }
+        assertFailsWith<IllegalArgumentException> { DesktopUpdate.expectedSha256("$digest  ../rustify.deb\\n", "../rustify.deb") }
+    }
+
+    @Test
+    fun normalizesGitHubSha256Digest() {
+        val digest = "b".repeat(64)
+        assertEquals(digest, DesktopUpdate.normalizeDigest("sha256:$digest"))
+        assertNull(DesktopUpdate.normalizeDigest(null))
+        assertFailsWith<IllegalArgumentException> { DesktopUpdate.normalizeDigest("sha1:$digest") }
     }
 
     @Test
