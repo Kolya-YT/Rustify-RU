@@ -85,7 +85,7 @@ class DjEngine(
         if (found.isEmpty() && seeds.isEmpty()) {
             catalog.allFavorites.asReversed().forEach { track ->
                 val full = track.toFullTrack()
-                full.id?.let { found.putIfAbsent(it, full) }
+                full.id?.let { id -> if (!found.containsKey(id)) found[id] = full }
             }
         }
         return found.values.toList()
