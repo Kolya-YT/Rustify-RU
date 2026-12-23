@@ -353,4 +353,6 @@
 <string name="update_open_github">Открыть на GitHub</string><string name="update_choose_installer">Выбрать установщик</string><string name="update_other_installer">Другой установщик…</string><string name="update_check_on_start">Проверять обновления при запуске</string><string name="update_check_on_start_desc">Проверять наличие новой версии на GitHub при каждом запуске приложения.</string>
     <string name="jam_code">Код комнаты</string>
     <string name="jam_connected">Подключено</string>
+    <string name="jam_host">%1$s · ведущий</string>
+    <string name="jam_leaving">Выходим из комнаты…</string>
 </resources>
