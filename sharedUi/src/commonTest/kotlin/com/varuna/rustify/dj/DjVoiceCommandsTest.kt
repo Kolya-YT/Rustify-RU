@@ -10,6 +10,8 @@ class DjVoiceCommandsTest {
         assertEquals(DjVoiceCommand.Next, DjVoiceCommands.parse("Следующий трек"))
         assertEquals(DjVoiceCommand.Previous, DjVoiceCommands.parse("Предыдущая песня"))
         assertEquals(DjVoiceCommand.StopDj, DjVoiceCommands.parse("Выключи диджея"))
+        assertEquals(DjVoiceCommand.StartDj, DjVoiceCommands.parse("Запусти автодиджея"))
+        assertEquals(DjVoiceCommand.ChangeMood, DjVoiceCommands.parse("Смени настроение"))
     }
 
     @Test fun recognizesEnglishTransportCommands() {
@@ -17,6 +19,7 @@ class DjVoiceCommandsTest {
         assertEquals(DjVoiceCommand.Pause, DjVoiceCommands.parse("Pause"))
         assertEquals(DjVoiceCommand.Next, DjVoiceCommands.parse("Next track"))
         assertEquals(DjVoiceCommand.Previous, DjVoiceCommands.parse("Go back"))
+        assertEquals(DjVoiceCommand.StartDj, DjVoiceCommands.parse("Start DJ"))
     }
 
     @Test fun recommendationPhrasesAreNotMistakenForTransport() {
