@@ -270,11 +270,13 @@ object DesktopUpdate {
         }
     }
 
+    internal fun canOpenSystemInstaller(fileName: String): Boolean =
+        fileName.substringAfterLast('.', "").lowercase() in setOf("msi", "exe", "deb", "rpm", "dmg")
+
     /** Hand a verified native installer to the OS package handler without invoking a shell. */
     fun openSystemInstaller(file: File) {
         require(file.isFile) { "Verified update package does not exist" }
-        val extension = file.name.substringAfterLast('.', "").lowercase()
-        require(extension in setOf("msi", "exe", "deb", "rpm", "dmg")) {
+        require(canOpenSystemInstaller(file.name)) {
             "This package format must be installed manually from the download folder"
         }
         require(java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN)) {
