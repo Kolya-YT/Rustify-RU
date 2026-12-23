@@ -53,7 +53,8 @@ class WebAppServices(
     onVoice: (speaking: Boolean) -> Unit,
 ) : AppServices {
     override fun can(feature: AppServices.Feature): Boolean = when (feature) {
-        AppServices.Feature.DJ, AppServices.Feature.DJ_VOICE, AppServices.Feature.TRANSLATION, AppServices.Feature.VIDEO -> true
+        AppServices.Feature.DJ, AppServices.Feature.TRANSLATION, AppServices.Feature.VIDEO -> true
+        AppServices.Feature.DJ_VOICE -> djListener.isAvailable()
         AppServices.Feature.DOWNLOADS -> serverDownloads
         else -> false
     }
