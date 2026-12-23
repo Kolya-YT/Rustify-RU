@@ -345,6 +345,18 @@ internal fun DesktopUpdateDialog(info: DesktopUpdate.UpdateInfo, onDismiss: () -
                         Text("Open download folder", color = Green)
                     }
                 }
+                downloadedFile?.let { file ->
+                    val installable = file.extension.lowercase() in setOf("msi", "exe", "deb", "rpm", "dmg")
+                    if (installable) {
+                        TextButton(onClick = {
+                            runCatching { DesktopUpdate.openSystemInstaller(file) }
+                                .onSuccess { resultMessage = "Installer opened. Follow the operating system prompts, then restart Rustify." }
+                                .onFailure { resultMessage = "Could not open installer: ${it.message ?: "unknown error"}" }
+                        }) {
+                            Text("Open system installer", color = Green)
+                        }
+                    }
+                }
             }
         },
         confirmButton = {
