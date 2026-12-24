@@ -37,17 +37,24 @@ fun rememberAndroidDjListener(): DjListener {
     val context = LocalContext.current
     val speech = remember { DjSpeech(context) }
     // What to do once the permission is granted: the listen that asked for it.
-    val pending = remember { arrayOfNulls<() -> Unit>(1) }
+    val pending = remember { arrayOfNulls<Pair<() -> Unit, () -> Unit>>(1) }
+    val permissionDenied = remember { booleanArrayOf(false) }
     val micPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        val then = pending[0]
+        val callbacks = pending[0]
         pending[0] = null
-        if (granted) then?.invoke()
+        if (granted) {
+            permissionDenied[0] = false
+            callbacks?.first?.invoke()
+        } else {
+            permissionDenied[0] = true
+            callbacks?.second?.invoke()
+        }
     }
     return remember(speech, micPermLauncher) {
         object : DjListener {
-            override fun isAvailable(): Boolean = speech.isAvailable()
+            override fun isAvailable(): Boolean = speech.isAvailable() && !permissionDenied[0]
 
             override fun listen(languageTag: String, onResult: (String) -> Unit, onError: () -> Unit) {
                 val start = { speech.start(languageTag = languageTag, onResult = onResult, onError = { onError() }) }
@@ -55,7 +62,7 @@ fun rememberAndroidDjListener(): DjListener {
                     context, android.Manifest.permission.RECORD_AUDIO
                 ) == PackageManager.PERMISSION_GRANTED
                 if (granted) start() else {
-                    pending[0] = start
+                    pending[0] = start to onError
                     micPermLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
                 }
             }

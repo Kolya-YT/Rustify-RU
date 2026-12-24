@@ -12,6 +12,7 @@ sealed interface DjVoiceCommand {
     data object StopDj : DjVoiceCommand
     data object StartDj : DjVoiceCommand
     data object ChangeMood : DjVoiceCommand
+    data object WakeUp : DjVoiceCommand
     data class Recommendation(val request: String) : DjVoiceCommand
 }
 
@@ -44,13 +45,24 @@ object DjVoiceCommands {
         "change mood", "next mood", "switch the mood"
     )
 
+    private val wakeWords = listOf("эй раст", "раст", "hey rust", "rustify")
+
+    private fun normalize(phrase: String): String = phrase.trim().lowercase()
+        .replace(Regex("[\\u200B-\\u200D\\uFEFF]"), "")
+        .replace(Regex("[!?.,;:]+"), " ")
+        .replace(Regex("\\s+"), " ")
+
+    fun hasWakeWord(phrase: String): Boolean {
+        val normalized = normalize(phrase)
+        return wakeWords.any { normalized == it || normalized.startsWith("$it ") }
+    }
+
     fun parse(phrase: String): DjVoiceCommand {
-        val normalized = phrase.trim().lowercase()
-            .replace(Regex("[\\u200B-\\u200D\\uFEFF]"), "")
-            .replace(Regex("[!?.,;:]+"), " ")
-            .replace(Regex("\\s+"), " ")
-        if (normalized.isBlank()) return DjVoiceCommand.Recommendation("")
-        fun matches(commands: List<String>) = commands.any { normalized == it || normalized.startsWith("$it ") }
+        val normalized = normalize(phrase)
+        val wakeWord = wakeWords.firstOrNull { normalized == it || normalized.startsWith("$it ") }
+        val commandText = if (wakeWord == null) normalized else normalized.removePrefix(wakeWord).trim()
+        if (commandText.isBlank()) return if (wakeWord != null) DjVoiceCommand.WakeUp else DjVoiceCommand.Recommendation("")
+        fun matches(commands: List<String>) = commands.any { commandText == it || commandText.startsWith("$it ") }
         return when {
             matches(stopDj) -> DjVoiceCommand.StopDj
             matches(startDj) -> DjVoiceCommand.StartDj
@@ -59,7 +71,7 @@ object DjVoiceCommands {
             matches(previous) -> DjVoiceCommand.Previous
             matches(pause) -> DjVoiceCommand.Pause
             matches(play) -> DjVoiceCommand.Play
-            else -> DjVoiceCommand.Recommendation(phrase.trim())
+            else -> DjVoiceCommand.Recommendation(commandText)
         }
     }
 }

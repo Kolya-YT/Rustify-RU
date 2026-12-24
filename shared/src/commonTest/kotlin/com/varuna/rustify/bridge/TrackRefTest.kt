@@ -17,6 +17,7 @@ class TrackRefTest {
     private val everyShape = listOf(
         "4uLU6hMCjMI75M1A2tKUQC",
         "ytm:dQw4w9WgXcQ",
+        "ym:123456",
         "local:content://media/external/audio/media/1234",
         "local:file:///storage/emulated/0/Music/a.mp3",
         "spotify:local:Nick+Cave:The+Boatman%27s+Call:Into+My+Arms:249"
@@ -60,6 +61,18 @@ class TrackRefTest {
     }
 
     @Test
+    fun yandexIdsNeverBecomeSpotifyIds() {
+        val ref = TrackRef.parse("ym:123456")
+        assertTrue(ref is TrackRef.Yandex)
+        assertEquals("123456", ref?.yandexTrackId)
+        assertNull(ref?.spotifyId)
+        assertNull(ref?.youtubeVideoId)
+        assertEquals("yandex", ref?.kind)
+        assertTrue(TrackRef.isYandex("ym:123456"))
+        assertFalse(TrackRef.isSpotify("ym:123456"))
+    }
+
+    @Test
     fun `a bare id is a spotify track`() {
         val ref = TrackRef.parse("4uLU6hMCjMI75M1A2tKUQC")
         assertEquals("4uLU6hMCjMI75M1A2tKUQC", ref?.spotifyId)
@@ -73,6 +86,7 @@ class TrackRefTest {
         assertNull(TrackRef.parse(""))
         assertNull(TrackRef.parse("   "))
         assertNull(TrackRef.parse("ytm:"))
+        assertNull(TrackRef.parse("ym:"))
         assertNull(TrackRef.parse("local:"))
     }
 
@@ -80,9 +94,10 @@ class TrackRefTest {
     fun `a prefix followed only by whitespace has no payload`() {
         // The predicates answer without building a TrackRef, so they must agree with parse on the
         // awkward inputs too — a length check would have called "ytm: " a valid video id.
-        for (raw in listOf("ytm: ", "local:   ", "ytm:\t")) {
+        for (raw in listOf("ytm: ", "ym: ", "local:   ", "ytm:\t")) {
             assertNull(TrackRef.parse(raw), "parse accepted $raw")
             assertFalse(TrackRef.isYtm(raw), "isYtm accepted $raw")
+            assertFalse(TrackRef.isYandex(raw), "isYandex accepted $raw")
             assertFalse(TrackRef.isLocal(raw), "isLocal accepted $raw")
             assertNull(TrackRef.youtubeVideoIdOf(raw))
             assertNull(TrackRef.localUriOf(raw))
@@ -97,6 +112,7 @@ class TrackRefTest {
             val ref = TrackRef.parse(raw)
             assertEquals(ref is TrackRef.Spotify, TrackRef.isSpotify(raw), "isSpotify disagrees for '$raw'")
             assertEquals(ref is TrackRef.Ytm, TrackRef.isYtm(raw), "isYtm disagrees for '$raw'")
+            assertEquals(ref is TrackRef.Yandex, TrackRef.isYandex(raw), "isYandex disagrees for '$raw'")
             assertEquals(ref is TrackRef.Local, TrackRef.isLocal(raw), "isLocal disagrees for '$raw'")
             assertEquals(
                 ref is TrackRef.SpotifyLocal,

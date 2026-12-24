@@ -189,9 +189,23 @@ object DesktopUpdate {
         return numbers + List(3 - numbers.size) { 0 }
     }
 
-    private fun buildNumber(s: String): Int =
-        Regex("(?:^|[-+])build[._-]?(\\d+)", RegexOption.IGNORE_CASE)
-            .find(s)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+    /**
+     * Desktop installers accept only MAJOR.MINOR.PATCH. Release build N is encoded as
+     * PATCH*1000+N (5.8.3018 means 5.8.3 build 18); older packages have the plain patch.
+     */
+    private fun buildNumber(s: String): Int {
+        val suffix = Regex("(?:^|[-+])build[._-]?(\\d+)", RegexOption.IGNORE_CASE)
+            .find(s)?.groupValues?.get(1)?.toIntOrNull()
+        if (suffix != null) return suffix
+        val patch = parseVersion(s).getOrNull(2) ?: return 0
+        return if (patch >= 1_000) patch % 1_000 else 0
+    }
+
+    private fun comparableVersion(s: String): List<Int> {
+        val parts = parseVersion(s)
+        if (parts.size < 3 || parts[2] < 1_000) return parts
+        return listOf(parts[0], parts[1], parts[2] / 1_000)
+    }
 
     private fun versionKey(s: String): Long {
         val v = parseVersion(s)
@@ -201,8 +215,8 @@ object DesktopUpdate {
 
     /** Compare semantic version and Rustify build suffix (v5.8.3b-build.17). */
     fun isNewer(latest: String, current: String): Boolean {
-        val a = parseVersion(latest)
-        val b = parseVersion(current)
+        val a = comparableVersion(latest)
+        val b = comparableVersion(current)
         if (a.isEmpty() || b.isEmpty()) return false
         for (i in 0 until 3) if (a[i] != b[i]) return a[i] > b[i]
         return buildNumber(latest) > buildNumber(current)

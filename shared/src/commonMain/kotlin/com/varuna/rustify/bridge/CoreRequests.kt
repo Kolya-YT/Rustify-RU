@@ -120,4 +120,13 @@ object CoreRequests {
         decodeCheckedWire<Id>(ask("ytmCreatePlaylist") { put("title", title); put("videoIds", strings(videoIds)) }).id
     suspend fun ytmAddToPlaylist(id: String, videoIds: List<String>) =
         done("ytmAddToPlaylist") { put("id", id); put("videoIds", strings(videoIds)) }
+
+    suspend fun ymSignIn(token: String): YandexAccount = decodeCheckedWire(ask("ymSignIn") { put("token", token) })
+    suspend fun ymSignOut() = done("ymSignOut")
+    suspend fun ymSearch(query: String): YandexSearchResults = decodeCheckedWire(ask("ymSearch") { put("query", query) })
+    suspend fun ymTrack(id: String): YandexTrack = decodeCheckedWire(ask("ymTrack") { put("id", id) })
+    suspend fun ymStream(id: String): YandexStream = decodeCheckedWire(ask("ymStream") { put("id", id) })
+    suspend fun ymLike(trackId: String, liked: Boolean) = done("ymLike") { put("trackId", trackId); put("liked", liked) }
+    suspend fun ymLikedTracks(): List<String> = decodeCheckedWire(ask("ymLikedTracks"))
+    suspend fun ymLikedLibrary(): YandexSearchResults = decodeCheckedWire(ask("ymLikedLibrary"))
 }

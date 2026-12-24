@@ -102,6 +102,7 @@ import com.varuna.rustify.bridge.M3u
 import com.varuna.rustify.bridge.SpotifyImage
 import com.varuna.rustify.bridge.SpotifyRepository
 import com.varuna.rustify.bridge.YtMusicRepository
+import com.varuna.rustify.bridge.YandexMusicRepository
 import com.varuna.rustify.bridge.YtmTrack
 import com.varuna.rustify.ui.components.TrackOptionsMenuBottomSheet
 import com.varuna.rustify.ui.components.TrackRowItem
@@ -113,7 +114,8 @@ enum class LibraryTab {
     ARTISTS,
     TRACKS,
     LOCAL,
-    YTMUSIC
+    YTMUSIC,
+    YANDEX
 }
 
 
@@ -140,6 +142,7 @@ fun LibraryScreen(
     onLikedShufflePlay: (List<FullTrack>) -> Unit = onShufflePlay,
     // YouTube Music: shared repo plus navigation callbacks to the top-level NavHost screens.
     ytmRepo: YtMusicRepository? = null,
+    yandexRepo: YandexMusicRepository? = null,
     onYtmOpenSearch: () -> Unit = {},
     onYtmOpenAlbum: (String, String) -> Unit = { _, _ -> },
     onYtmOpenArtist: (String, String) -> Unit = { _, _ -> },
@@ -158,6 +161,7 @@ fun LibraryScreen(
     val prefs = remember(platform) { platform.prefs("rustify_settings") }
     val enableLocalMusic = prefs.getBoolean("enable_local_music", true)
     val enableYtmMusic = prefs.getBoolean("enable_ytm_music", true)
+    val enableYandexMusic = prefs.getBoolean("enable_yandex_music", true)
     var ytmResultFilter by remember { mutableStateOf("all") }
     var ytmUseScraper by remember { mutableStateOf((prefs.getString("ytm_search_mode") ?: "api") == "scraper") }
     // React to the scraper toggle being changed elsewhere (Settings) while this screen is alive.
@@ -170,11 +174,12 @@ fun LibraryScreen(
     var showYtmCreatePlaylistDialog by remember { mutableStateOf(false) }
     var ytmNewPlaylistName by remember { mutableStateOf("") }
     
-    val tabs = remember(enableLocalMusic, enableYtmMusic) {
+    val tabs = remember(enableLocalMusic, enableYtmMusic, enableYandexMusic) {
         LibraryTab.entries.filter { tab ->
             when (tab) {
                 LibraryTab.LOCAL -> enableLocalMusic
                 LibraryTab.YTMUSIC -> enableYtmMusic
+                LibraryTab.YANDEX -> enableYandexMusic
                 else -> true
             }
         }
@@ -311,6 +316,15 @@ fun LibraryScreen(
                         currentTrackId = currentTrackId
                     )
                 }
+                LibraryTab.YANDEX -> {
+                    val repo = yandexRepo ?: remember { YandexMusicRepository() }
+                    YandexMusicLibraryContent(
+                        repo = repo,
+                        searchQuery = globalSearchQuery,
+                        onTrackClick = onTrackClick,
+                        currentTrackId = currentTrackId
+                    )
+                }
             }
         }
 
@@ -440,6 +454,7 @@ fun LibraryScreen(
                         LibraryTab.LOCAL -> stringResource(Res.string.library_tab_local_music)
                         LibraryTab.TRACKS -> stringResource(Res.string.library_tab_liked_tracks)
                         LibraryTab.YTMUSIC -> stringResource(Res.string.ytm_title)
+                        LibraryTab.YANDEX -> stringResource(Res.string.yandex_title)
                     }
                     Tab(
                         selected = selectedTab == tab,

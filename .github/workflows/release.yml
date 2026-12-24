@@ -108,7 +108,12 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libdbus-1-dev pkg-config rpm libwebkit2gtk-4.1-dev libgtk-3-dev
       # bash on every runner: PowerShell splits `-Prustify.desktop=true` at the dot.
       - shell: bash
-        run: ./gradlew -Prustify.desktop=true :desktopApp:createDistributable :desktopApp:packageDistributionForCurrentOS --no-daemon
+        run: |
+          build_number=0
+          if [[ "$TAG" =~ -build\.([0-9]+)$ ]]; then
+            build_number="${BASH_REMATCH[1]}"
+          fi
+          ./gradlew -Prustify.desktop=true -Prustify.buildNumber="$build_number" :desktopApp:createDistributable :desktopApp:packageDistributionForCurrentOS --no-daemon
       - name: Collect the packages
         shell: bash
         run: |
@@ -343,7 +348,12 @@ jobs:
 
           echo "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/release.jks"
           keytool -list -keystore "$RUNNER_TEMP/release.jks" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
+          build_number=0
+          if [[ "$TAG" =~ -build\.([0-9]+)$ ]]; then
+            build_number="${BASH_REMATCH[1]}"
+          fi
           ./gradlew :app:assembleRelease --no-daemon \
+            -Prustify.buildNumber="$build_number" \
             -Pandroid.injected.signing.store.file="$RUNNER_TEMP/release.jks" \
             -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
             -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \

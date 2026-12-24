@@ -95,6 +95,32 @@ object AppUpdate {
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
             .getOrNull() ?: ""
 
+    /**
+     * Legacy APKs shipped with a constant versionName/versionCode, so their PackageManager metadata
+     * cannot distinguish build.17 from build.18. GitHub exposes the SHA-256 of each release asset;
+     * compare the installed base APK bytes with the matching ABI asset before showing an update.
+     */
+    private fun installedApkSha256(context: Context): String? = runCatching {
+        val info = context.packageManager.getApplicationInfo(context.packageName, 0)
+        val file = File(info.sourceDir)
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().buffered().use { input ->
+            val buffer = ByteArray(128 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        digest.digest().joinToString("") { "%02x".format(it) }
+    }.getOrNull()
+
+    internal fun sameInstalledAsset(installedSha256: String?, assetDigest: String?): Boolean {
+        if (installedSha256.isNullOrBlank() || assetDigest.isNullOrBlank()) return false
+        val normalized = assetDigest.removePrefix("sha256:").lowercase()
+        return normalized.matches(Regex("[a-f0-9]{64}")) && installedSha256.equals(normalized, ignoreCase = true)
+    }
+
     /** Pick the release APK asset that matches this device's primary ABI. */
     private fun matchApkAsset(assets: List<JSONObject>): JSONObject? {
         val abis = Build.SUPPORTED_ABIS?.toList() ?: emptyList()
@@ -173,6 +199,18 @@ object AppUpdate {
         val releases = (listOfNotNull(newest) + listed)
             .distinctBy { it.optString("tag_name") }
             .sortedByDescending { versionKey(it.optString("tag_name")) }
+
+        // Exact asset identity is authoritative for legacy installations whose old versionCode
+        // and versionName omitted the build suffix. This prevents a false update prompt on every
+        // launch when the user already has the newest APK installed.
+        val installedDigest = installedApkSha256(context)
+        val latestDeviceAssetDigest = releases.firstNotNullOfOrNull { release ->
+            val assets = release.optJSONArray("assets") ?: return@firstNotNullOfOrNull null
+            val assetList = (0 until assets.length()).mapNotNull { assets.optJSONObject(it) }
+            val matching = matchApkAsset(assetList) ?: return@firstNotNullOfOrNull null
+            matching.optString("digest").takeIf { it.isNotBlank() }
+        }
+        if (sameInstalledAsset(installedDigest, latestDeviceAssetDigest)) return@withContext null
 
         val missed = releases.filter { isNewer(it.optString("tag_name"), installed) }
         if (missed.isEmpty()) return@withContext null

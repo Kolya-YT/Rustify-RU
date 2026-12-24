@@ -22,6 +22,14 @@ class DjVoiceCommandsTest {
         assertEquals(DjVoiceCommand.StartDj, DjVoiceCommands.parse("Start DJ"))
     }
 
+    @Test fun wakeWordIsRequiredAndRemovedBeforeCommandParsing() {
+        assertEquals(true, DjVoiceCommands.hasWakeWord("Раст, пауза"))
+        assertEquals(false, DjVoiceCommands.hasWakeWord("пауза"))
+        assertEquals(DjVoiceCommand.WakeUp, DjVoiceCommands.parse("Раст"))
+        assertEquals(DjVoiceCommand.Pause, DjVoiceCommands.parse("Эй, Раст, поставь на паузу"))
+        assertEquals(DjVoiceCommand.Recommendation("подбери энергичный рок"), DjVoiceCommands.parse("Раст, подбери энергичный рок"))
+    }
+
     @Test fun recommendationPhrasesAreNotMistakenForTransport() {
         assertEquals(DjVoiceCommand.Recommendation("включи что-нибудь энергичное"),
             DjVoiceCommands.parse("включи что-нибудь энергичное"))

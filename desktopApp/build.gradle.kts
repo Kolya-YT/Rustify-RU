@@ -69,6 +69,15 @@ val appPackageVersion: String = run {
     name?.let { Regex("""^\d+\.\d+\.\d+""").find(it)?.value }
         ?: error("app/build.gradle.kts has no versionName of the form MAJOR.MINOR.PATCH…")
 }
+val rustifyBuildNumber = providers.gradleProperty("rustify.buildNumber").orNull
+    ?.toIntOrNull()?.coerceAtLeast(0) ?: 0
+// jpackage/MSI accepts exactly three numeric components. Encode build N in the
+// patch component as patch*1000+N; DesktopUpdate decodes it back for comparison.
+val desktopPackageVersion = appPackageVersion.split(".").let { parts ->
+    require(parts.size == 3) { "Desktop package version must be MAJOR.MINOR.PATCH" }
+    val encodedPatch = (parts[2].toInt() * 1_000) + rustifyBuildNumber
+    "${parts[0]}.${parts[1]}.$encodedPatch"
+}
 
 val coreTargetDir = rootProject.file("core_engine/target/desktop")
 val cargoCommand: String = run {
@@ -146,7 +155,9 @@ compose.desktop {
             // jpackage wants MAJOR.MINOR.PATCH with numbers only (an MSI refuses "5.0.0b"): the
             // app's versionName without the beta letter, read from the app's build so the desktop's
             // version (and so its update check) moves with every release instead of being pinned.
-            packageVersion = appPackageVersion
+            // The fourth numeric component carries the release build. Without it every package
+            // reports the same 5.8.3 version and the desktop updater repeats the same offer.
+            packageVersion = desktopPackageVersion
             description = "Music player over your Spotify library, with the audio from a backend you choose"
             vendor = "Pablo Soage Rodas"
             copyright = "Copyright (C) 2026 Pablo Soage Rodas. GPL-3.0."

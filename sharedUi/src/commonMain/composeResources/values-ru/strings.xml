@@ -22,6 +22,16 @@
     <string name="settings_backends_download_order">Порядок загрузки</string>
     <string name="settings_backends_drag_hint">Нажмите и удерживайте, чтобы перетащить и изменить порядок. Переключатель включает или отключает источник.</string>
     <string name="backend_ytdlp">yt-dlp (YouTube)</string>
+    <string name="backend_yandex">Яндекс Музыка</string>
+    <string name="yandex_title">Яндекс Музыка</string>
+    <string name="yandex_account_title">Аккаунт Яндекс Музыки</string>
+    <string name="yandex_token_hint">Вставь OAuth-токен Яндекса. Он хранится локально на этом устройстве.</string>
+    <string name="yandex_connect">Подключить аккаунт</string>
+    <string name="yandex_disconnect">Отключить</string>
+    <string name="yandex_not_connected">Подключи аккаунт Яндекса в Настройки → Интеграции, чтобы искать и слушать музыку.</string>
+    <string name="yandex_search_empty">Ищи музыку Яндекса через строку поиска медиатеки.</string>
+    <string name="yandex_no_results">Треки не найдены.</string>
+    <string name="yandex_connect_error">Не удалось подключиться: %1$s</string>
     <string name="backend_invidious">Invidious (YouTube)</string>
     <string name="backend_deezer">Deezer (HiFi / FLAC)</string>
     <string name="backend_subsonic">Subsonic / Navidrome (свой сервер)</string>

@@ -24,6 +24,16 @@
     <string name="settings_backends_download_order">Download order</string>
     <string name="settings_backends_drag_hint">Long-press and drag to reorder. Toggle to enable a backend.</string>
     <string name="backend_ytdlp">yt-dlp (YouTube)</string>
+    <string name="backend_yandex">Yandex Music</string>
+    <string name="yandex_title">Yandex Music</string>
+    <string name="yandex_account_title">Yandex Music account</string>
+    <string name="yandex_token_hint">Paste your Yandex OAuth token. It is stored locally on this device.</string>
+    <string name="yandex_connect">Connect account</string>
+    <string name="yandex_disconnect">Disconnect</string>
+    <string name="yandex_not_connected">Connect your Yandex account in Settings → Integrations to search and play Yandex Music.</string>
+    <string name="yandex_search_empty">Search Yandex Music from the library search bar.</string>
+    <string name="yandex_no_results">No tracks found.</string>
+    <string name="yandex_connect_error">Could not connect: %1$s</string>
     <string name="backend_invidious">Invidious (YouTube)</string>
     <string name="backend_deezer">Deezer (HiFi / FLAC)</string>
     <string name="backend_subsonic">Subsonic / Navidrome (own server)</string>

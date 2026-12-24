@@ -85,6 +85,7 @@ import com.varuna.rustify.ui.resources.backend_invidious
 import com.varuna.rustify.ui.resources.backend_stream
 import com.varuna.rustify.ui.resources.backend_subsonic
 import com.varuna.rustify.ui.resources.backend_ytdlp
+import com.varuna.rustify.ui.resources.backend_yandex
 import com.varuna.rustify.ui.resources.deezer_arl_legend
 import com.varuna.rustify.ui.resources.dz_arl_invalid
 import com.varuna.rustify.ui.resources.dz_arl_label
@@ -176,6 +177,7 @@ private fun sourceName(id: String): StringResource = when {
     id == InvidiousAudioSource.ID -> Res.string.backend_invidious
     id == DeezerAudioSource.ID -> Res.string.backend_deezer
     id == SubsonicAudioSource.ID -> Res.string.backend_subsonic
+    id == com.varuna.rustify.audio.YandexAudioSource.ID -> Res.string.backend_yandex
     AddonAudioSource.addonIdOf(id) != null -> Res.string.backend_addon
     else -> Res.string.backend_ytdlp
 }
