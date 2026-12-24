@@ -5,6 +5,7 @@ import com.varuna.rustify.bridge.SpotifyRepository
 import com.varuna.rustify.bridge.YandexAccountSession
 import com.varuna.rustify.bridge.YandexMusicRepository
 import com.varuna.rustify.bridge.YtMusicRepository
+import com.varuna.rustify.bridge.toFullTrack
 import com.varuna.rustify.ui.AppPlatform
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
