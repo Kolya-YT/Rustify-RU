@@ -178,6 +178,32 @@ pub async fn sign_in<E: Env>(access_token: &str) -> Result<YandexAccount, Yandex
     Ok(result)
 }
 
+pub async fn liked_tracks<E: Env>() -> Result<YandexSearchResults, YandexError> {
+    let ids = liked_track_ids::<E>().await?;
+    let mut tracks = Vec::new();
+    for chunk in ids.chunks(50) {
+        let pairs: Vec<(&str, &str)> = chunk.iter().map(|id| ("track-ids", id.as_str())).collect();
+        let access_token = token()?;
+        let response = E::fetch(
+            HttpRequest::new(Method::Post, format!("{API}/tracks"))
+                .header("Authorization", format!("OAuth {access_token}"))
+                .header("X-Yandex-Music-Client", CLIENT)
+                .header("Accept", "application/json")
+                .timeout_ms(TIMEOUT_MS)
+                .body_form(&pairs),
+        ).await?;
+        if !response.is_success() {
+            if response.status == 401 { return Err(YandexError::NotAuthenticated); }
+            return Err(YandexError::Status(response.status, response.text()));
+        }
+        let payload = response.json::<Value>()?;
+        if let Some(items) = payload["result"].as_array() {
+            tracks.extend(items.iter().filter_map(map_track));
+        }
+    }
+    Ok(YandexSearchResults { tracks })
+}
+
 pub async fn liked_track_ids<E: Env>() -> Result<Vec<String>, YandexError> {
     let access_token = token()?;
     let user_id = USER_ID.lock().unwrap_or_else(|e| e.into_inner()).clone()
