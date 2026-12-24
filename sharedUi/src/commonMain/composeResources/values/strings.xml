@@ -1049,6 +1049,11 @@
     <string name="jam_error">Room error: %1$s</string>
 
     <string name="home_mixes_title">Mixes for you</string>
+    <string name="home_mix_my">My Mix</string>
+    <string name="home_mix_discoveries">Discoveries</string>
+    <string name="home_mix_favorites">Favorites</string>
+    <string name="home_mix_new_releases">New Releases</string>
+    <string name="home_recommendations_title">Recommended for you</string>
     <string name="home_mix_filter_all">All</string>
     <string name="home_mix_filter_spotify">Spotify</string>
     <string name="home_mix_filter_ytm">YouTube Music</string>
