@@ -1054,4 +1054,5 @@
     <string name="home_mix_filter_yandex">Yandex Music</string>
     <string name="home_mix_description">%1$s · based on your recent listening</string>
     <string name="home_mix_tracks">%1$d tracks</string>
+    <string name="home_mix_loading">Preparing your mix…</string>
 </resources>
