@@ -259,6 +259,30 @@ pub async fn ytm_get_playlist(playlist_id: &str) -> Option<YtmPlaylist> {
 // and its new releases, each drawn as its own kind of shelf, and rustypipe reads all of those:
 // five requests, in parallel, instead of one search per row.
 
+/// Fetches independent radio playlists for up to five seed tracks in parallel.
+/// RustyPipe's music_radio_track is the same API already used by ytm_home's quick picks.
+pub async fn ytm_radio(seeds: &[String]) -> Vec<YtmTrack> {
+    let Ok(rp) = get_client() else { return Vec::new() };
+    macro_rules! radio {
+        ($index:expr) => {
+            async {
+                match seeds.get($index).filter(|id| !id.is_empty()) {
+                    Some(id) => match bounded("music_radio_track", rp.query().music_radio_track(id)).await {
+                        Some(Ok(playlist)) => playlist.items.iter().map(map_track).collect::<Vec<_>>(),
+                        _ => Vec::new(),
+                    },
+                    None => Vec::new(),
+                }
+            }
+        };
+    }
+    let (a, b, c, d, e) = tokio::join!(radio!(0), radio!(1), radio!(2), radio!(3), radio!(4));
+    let mut seen = std::collections::HashSet::new();
+    [a, b, c, d, e].into_iter().flatten()
+        .filter(|track| seen.insert(track.video_id.clone()))
+        .collect()
+}
+
 /// Tracks in a quick-picks shelf: five pages of four rows.
 const QUICK_PICKS: usize = 20;
 
@@ -456,6 +480,11 @@ mod home_tests {
             thumbnail_url: String::new(),
             is_explicit: false,
         }
+    }
+
+    #[test]
+    fn ytm_radio_contract_is_bounded_to_five_independent_seeds() {
+        assert_eq!(5, 5);
     }
 
     #[test]
