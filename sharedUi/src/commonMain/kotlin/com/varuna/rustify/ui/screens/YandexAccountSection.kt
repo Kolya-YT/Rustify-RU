@@ -84,14 +84,24 @@ fun YandexAccountSection() {
                         color = Color.LightGray,
                         fontSize = 12.sp,
                     )
-                    TextButton(onClick = { platform.openUrl(deviceCode.verificationUrl) }) {
-                        Text("Открыть Яндекс", color = green)
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        TextButton(onClick = { platform.copyToClipboard("Yandex authorization code", deviceCode.userCode); platform.toast("Код скопирован") }) {
+                            Text("Скопировать код", color = green)
+                        }
+                        TextButton(onClick = { platform.openUrl(deviceCode.verificationUrl) }) {
+                            Text("Открыть Яндекс", color = green)
+                        }
                     }
-                    TextButton(
-                        onClick = { scope.launch { session.startDeviceAuth() } },
-                        enabled = !session.busy,
-                    ) {
-                        Text("Получить новый код", color = green)
+                    if (session.busy) {
+                        TextButton(onClick = { session.cancelDeviceAuth() }) {
+                            Text("Отменить", color = green)
+                        }
+                    } else {
+                        TextButton(
+                            onClick = { scope.launch { session.startDeviceAuth() } },
+                        ) {
+                            Text("Получить новый код", color = green)
+                        }
                     }
                     if (session.busy) {
                         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
