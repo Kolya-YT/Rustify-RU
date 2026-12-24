@@ -98,10 +98,10 @@ class DjEngine(
                 DjSeed.Type.TRACK -> matches.filter { track -> djTrackTitleMatches(track.title, seed.value) }
                 DjSeed.Type.MOOD -> matches
                 DjSeed.Type.QUERY -> {
-                    val artistTracks = matches.filter { track -> track.artists.any { sameSearchName(it.name, seed.value) } }
+                    val artistTracks = matches.filter { track -> track.artists.any { djArtistNameMatches(it.name, seed.value) } }
                     if (artistTracks.isNotEmpty()) artistTracks else matches.filter { track ->
-                        matchesTrackTitle(track.title, seed.value) ||
-                            track.artists.any { sameSearchName(it.name, seed.value) }
+                        djTrackTitleMatches(track.title, seed.value) ||
+                            track.artists.any { djArtistNameMatches(it.name, seed.value) }
                     }
                 }
             }
@@ -138,15 +138,15 @@ class DjEngine(
             }
             val relevant = when (seed.type) {
                 DjSeed.Type.ARTIST -> matches.filter { track ->
-                    track.artists.any { sameSearchName(it.name, seed.value) }
+                    track.artists.any { djArtistNameMatches(it.name, seed.value) }
                 }
-                DjSeed.Type.TRACK -> matches.filter { track -> matchesTrackTitle(track.title, seed.value) }
+                DjSeed.Type.TRACK -> matches.filter { track -> djTrackTitleMatches(track.title, seed.value) }
                 DjSeed.Type.MOOD -> matches
                 DjSeed.Type.QUERY -> {
-                    val artistTracks = matches.filter { track -> track.artists.any { sameSearchName(it.name, seed.value) } }
+                    val artistTracks = matches.filter { track -> track.artists.any { djArtistNameMatches(it.name, seed.value) } }
                     if (artistTracks.isNotEmpty()) artistTracks else matches.filter { track ->
-                        matchesTrackTitle(track.title, seed.value) ||
-                            track.artists.any { sameSearchName(it.name, seed.value) }
+                        djTrackTitleMatches(track.title, seed.value) ||
+                            track.artists.any { djArtistNameMatches(it.name, seed.value) }
                     }
                 }
             }
@@ -216,7 +216,7 @@ class DjEngine(
                 when (seed.type) {
                     DjSeed.Type.ARTIST -> {
                         val artist = repo.searchArtists(seed.value, limit = 10).items
-                            .firstOrNull { sameSearchName(it.name, seed.value) }
+                            .firstOrNull { djArtistNameMatches(it.name, seed.value) }
                         if (artist != null) {
                             val top = repo.getArtistTopTracks(artist.id, limit = 10).items
                             add(top)
@@ -235,7 +235,7 @@ class DjEngine(
                     DjSeed.Type.TRACK -> {
                         // That one song: the rest of the results are songs with a title like it.
                         val found = repo.searchTracks(seed.value, limit = 10).items
-                            .filter { matchesTrackTitle(it.name, seed.value) }
+                            .filter { djTrackTitleMatches(it.name, seed.value) }
                         add(found)
                         if (radioSeedTrackId == null) radioSeedTrackId = found.firstOrNull()?.id
                     }
@@ -243,17 +243,18 @@ class DjEngine(
                         // An artist by name, or else a mood or a genre in the person's own words; a
                         // title only when it is neither.
                         val artist = repo.searchArtists(seed.value, limit = 10).items
-                            .firstOrNull { sameSearchName(it.name, seed.value) }
-                        val listed = if (artist == null) DjMoodTracks.of(repo, seed.value) else emptyList()
-                        val found = when {
-                            artist != null -> repo.getArtistTopTracks(artist.id, limit = 10).items
-                            listed.isNotEmpty() -> listed
-                            else -> repo.searchTracks(seed.value, limit = 10).items
-                                .filter { matchesTrackTitle(it.name, seed.value) }
+                            .firstOrNull { djArtistNameMatches(it.name, seed.value) }
+                        // QUERY is a named artist or track phrase from the model, not a mood.
+                        // Mood/genre requests arrive as MOOD seeds; do not silently substitute an
+                        // unrelated editorial playlist when a requested artist was not found.
+                        val found = if (artist != null) {
+                            repo.getArtistTopTracks(artist.id, limit = 10).items
+                        } else {
+                            repo.searchTracks(seed.value, limit = 10).items
+                                .filter { djTrackTitleMatches(it.name, seed.value) }
                         }
                         add(found)
-                        moodResolved = moodResolved || listed.isNotEmpty()
-                        if (listed.isEmpty() && radioSeedTrackId == null) radioSeedTrackId = found.firstOrNull()?.id
+                        if (radioSeedTrackId == null) radioSeedTrackId = found.firstOrNull()?.id
                     }
                 }
             }
