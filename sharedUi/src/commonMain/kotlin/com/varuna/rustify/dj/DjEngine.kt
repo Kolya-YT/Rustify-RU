@@ -24,6 +24,12 @@ import kotlinx.coroutines.CancellationException
 internal fun normaliseDjSearchName(value: String): String =
     value.trim().lowercase().replace('ё', 'е').filter { it.isLetterOrDigit() }
 
+internal fun djTrackIdentity(track: FullTrack): String {
+    val title = normaliseDjSearchName(track.name)
+    val artist = normaliseDjSearchName(track.artists.firstOrNull()?.name.orEmpty())
+    return "$title|$artist"
+}
+
 internal fun djArtistNameMatches(candidate: String, requested: String): Boolean {
     val left = normaliseDjSearchName(candidate)
     val right = normaliseDjSearchName(requested)
@@ -65,12 +71,24 @@ class DjEngine(
         // If the provider already returned resolved tracks, keep them; otherwise resolve the seeds.
         val resolved = if (plan.tracks.isNotEmpty()) {
             plan.tracks
-        } else if (musicCatalog == "ytm" && ytmRepo != null) {
-            resolveYtmSeeds(plan.seeds, targetCount)
-        } else if (musicCatalog == "yandex" && yandexRepo != null) {
-            resolveYandexSeeds(plan.seeds, targetCount)
         } else {
-            resolveSeeds(plan.seeds, nowPlaying, targetCount)
+            // Search the preferred catalogue first, then the remaining sources. A single provider
+            // returning 429, timing out or having no matching result must not end the DJ session.
+            val combined = LinkedHashMap<String, FullTrack>()
+            for (catalog in djCatalogSearchOrder(musicCatalog)) {
+                val tracks = when (catalog) {
+                    "ytm" -> resolveYtmSeeds(plan.seeds, targetCount)
+                    "yandex" -> resolveYandexSeeds(plan.seeds, targetCount)
+                    else -> resolveSeeds(plan.seeds, nowPlaying, targetCount)
+                }
+                tracks.forEach { track ->
+                    val id = track.id ?: return@forEach
+                    if (combined.values.none { djTrackIdentity(it) == djTrackIdentity(track) }) {
+                        combined.putIfAbsent(id, track)
+                    }
+                }
+            }
+            combined.values.toList()
         }
 
         val alreadyQueued = queue.mapNotNull { it.id }.toHashSet()
