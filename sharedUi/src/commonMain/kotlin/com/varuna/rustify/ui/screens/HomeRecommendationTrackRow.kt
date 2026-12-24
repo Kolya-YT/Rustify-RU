@@ -30,7 +30,6 @@ import com.varuna.rustify.ui.theme.liquidGlass
 @Composable
 fun HomeRecommendationTrackRow(
     track: FullTrack,
-    index: Int,
     onClick: () -> Unit
 ) {
     val source = when (TrackRef.parse(track.id)?.kind) {
