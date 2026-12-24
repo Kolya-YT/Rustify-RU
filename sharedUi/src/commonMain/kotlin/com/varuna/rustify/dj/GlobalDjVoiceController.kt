@@ -5,6 +5,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import com.varuna.rustify.bridge.SpotifyRepository
 import com.varuna.rustify.bridge.YtMusicRepository
+import com.varuna.rustify.bridge.YandexMusicRepository
+import com.varuna.rustify.platform.currentTimeMillis
 import com.varuna.rustify.player.LocalPlayer
 import com.varuna.rustify.ui.LocalAppPlatform
 import com.varuna.rustify.ui.LocalAppServices
@@ -23,6 +25,7 @@ fun GlobalDjVoiceController(
     enabled: Boolean,
     spotifyRepo: SpotifyRepository,
     ytmRepo: YtMusicRepository,
+    yandexRepo: YandexMusicRepository,
 ) {
     val platform = LocalAppPlatform.current
     val services = LocalAppServices.current
@@ -33,6 +36,7 @@ fun GlobalDjVoiceController(
 
     LaunchedEffect(listener, voiceEnabled, language, spotifyRepo, ytmRepo, yandexRepo) {
         if (!voiceEnabled || !listener.isAvailable()) return@LaunchedEffect
+        var awaitingCommandUntil = 0L
         while (isActive) {
             val phrase = suspendCancellableCoroutine<String?> { continuation ->
                 listener.listen(
@@ -47,10 +51,18 @@ fun GlobalDjVoiceController(
                 platform.toast("Доступ к микрофону не предоставлен. Разреши его в настройках приложения.")
                 return@LaunchedEffect
             }
-            if (!phrase.isNullOrBlank() && DjVoiceCommands.hasWakeWord(phrase)) {
-                when (val command = DjVoiceCommands.parse(phrase)) {
-                    DjVoiceCommand.WakeUp ->
+            val now = currentTimeMillis()
+            val command = when {
+                !phrase.isNullOrBlank() && DjVoiceCommands.hasWakeWord(phrase) -> DjVoiceCommands.parse(phrase)
+                !phrase.isNullOrBlank() && awaitingCommandUntil >= now -> DjVoiceCommands.parse(phrase).also { awaitingCommandUntil = 0L }
+                else -> null
+            }
+            if (command != null) {
+                when (command) {
+                    DjVoiceCommand.WakeUp -> {
+                        awaitingCommandUntil = now + 6_000L
                         services.djVoice.speak("Слушаю.")
+                    }
                     DjVoiceCommand.Play -> {
                         player.play()
                         services.djVoice.speak("Включаю музыку.")
@@ -93,6 +105,7 @@ fun GlobalDjVoiceController(
                                 repo = spotifyRepo,
                                 localProvider = { services.localDjProvider() },
                                 ytmRepo = ytmRepo,
+                                yandexRepo = yandexRepo,
                                 musicCatalog = DjSettings.musicCatalog(platform),
                             ).run(
                                 request = command.request,
