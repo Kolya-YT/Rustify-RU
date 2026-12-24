@@ -1024,7 +1024,8 @@ fun RustifyApp(
         if (isLandscape && isBottomNavScreen) {
             Row(modifier = contentModifier) {
                 NavigationRail(
-                    containerColor = Color(0xFF121212),
+                    modifier = Modifier.fillMaxHeight().liquidGlass(RoundedCornerShape(topEnd = 22.dp, bottomEnd = 22.dp)),
+                    containerColor = Color.Transparent,
                     contentColor = Color(0xFF1DB954),
                     modifier = Modifier.fillMaxHeight(),
                     windowInsets = WindowInsets(0, 0, 0, 0)
