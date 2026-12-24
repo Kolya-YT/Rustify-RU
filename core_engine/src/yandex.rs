@@ -189,8 +189,6 @@ pub async fn like<E: Env>(track_id: &str, liked: bool) -> Result<(), YandexError
     let user_id = USER_ID.lock().unwrap_or_else(|e| e.into_inner()).clone()
         .ok_or(YandexError::NotAuthenticated)?;
     let action = if liked { "add-multiple" } else { "remove" };
-    let mut form = form_urlencoded::Serializer::new(String::new());
-    form.append_pair("track-ids", track_id);
     let response = E::fetch(
         HttpRequest::new(Method::Post, format!("{API}/users/{}/likes/tracks/{action}", urlencoding::encode(&user_id)))
             .header("Authorization", format!("OAuth {access_token}"))
@@ -198,7 +196,7 @@ pub async fn like<E: Env>(track_id: &str, liked: bool) -> Result<(), YandexError
             .header("Content-Type", "application/x-www-form-urlencoded")
             .header("Accept", "application/json")
             .timeout_ms(TIMEOUT_MS)
-            .body(form.finish().into_bytes()),
+            .body_form(&[("track-ids", track_id)]),
     ).await?;
     if !response.is_success() {
         if response.status == 401 { return Err(YandexError::NotAuthenticated); }
