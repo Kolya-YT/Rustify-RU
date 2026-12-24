@@ -93,7 +93,7 @@ extern "C" {
  *   ytmCreatePlaylist {title, videoIds}  ytmAddToPlaylist {id, videoIds}
  * ymSignIn {token}  ymSignOut {}  ymSearch {query}  ymTrack {id}  ymStream {id}
  * ymDeviceAuthStart {}  ymDeviceAuthPoll {deviceCode}
- * ymLike {trackId, liked}  ymLikedTracks {}  ymLikedLibrary {}
+ * ymLike {trackId, liked}  ymLikedTracks {}  ymLikedLibrary {}  ymNewReleases {}
  *   dspInfo {}  dspBench {n, iterations}  dspMatBench {n, iterations}
  *   dspAnalyze {samples, sampleRate, bands, kernel}  dspTonal {samples, sampleRate, reset}
  *
