@@ -25,8 +25,13 @@ android {
         applicationId = "com.varuna.rustify"
         minSdk = 29
         targetSdk = 37
-        versionCode = 1
-        versionName = "5.8.3b"
+        // The build suffix is part of the installed version, not only the GitHub asset name.
+        // Without it PackageManager reports every build as 5.8.3b and the updater offers build.18
+        // again on every launch, even when build.18 is already installed.
+        val rustifyBuildNumber = providers.gradleProperty("rustify.buildNumber").orNull
+            ?.toIntOrNull()?.coerceAtLeast(0) ?: 0
+        versionCode = 5_080_300 + rustifyBuildNumber
+        versionName = "5.8.3b" + if (rustifyBuildNumber > 0) "-build.$rustifyBuildNumber" else ""
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
