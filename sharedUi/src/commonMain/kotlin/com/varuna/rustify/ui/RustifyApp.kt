@@ -320,15 +320,6 @@ fun RustifyApp(
     // Render screen based on current navigation stack state
     val currentScreen = navigationStack.lastOrNull() ?: Screen.Home
 
-    // The assistant belongs to the application shell, not to the DJ destination. The DJ screen
-    // keeps its own visible microphone controls; everywhere else the root listener handles wake-word
-    // commands without tying microphone lifetime to navigation.
-    com.varuna.rustify.dj.GlobalDjVoiceController(
-        enabled = currentScreen != Screen.Dj,
-        spotifyRepo = spotifyRepo,
-        ytmRepo = ytmRepo,
-        yandexRepo = yandexRepo
-    )
     val bottomNavScreens = listOf(Screen.Home, Screen.Search, Screen.Library)
     val isBottomNavScreen = bottomNavScreens.contains(currentScreen)
     val isTravelScreen = currentScreen is Screen.Travel

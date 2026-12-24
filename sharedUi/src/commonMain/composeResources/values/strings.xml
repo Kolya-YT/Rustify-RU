@@ -27,7 +27,6 @@
     <string name="backend_yandex">Yandex Music</string>
     <string name="yandex_title">Yandex Music</string>
     <string name="yandex_account_title">Yandex Music account</string>
-    <string name="yandex_token_hint">Paste your Yandex OAuth token. It is stored locally on this device.</string>
     <string name="yandex_connect">Connect account</string>
     <string name="yandex_disconnect">Disconnect</string>
     <string name="yandex_not_connected">Connect your Yandex account in Settings → Integrations to search and play Yandex Music.</string>
@@ -484,16 +483,11 @@
     <string name="dj_auto_stop">Stop DJ</string>
     <string name="dj_auto_now">Now: %1$s</string>
     <string name="dj_auto_preparing">Preparing your session…</string>
-    <string name="dj_mic">Talk to the DJ</string>
-    <string name="dj_mic_unavailable">Speech recognition unavailable on this device</string>
-    <string name="dj_mic_permission">Microphone permission is needed to talk to the DJ</string>
     <string name="settings_dj_provider">AI provider</string>
     <string name="settings_dj_add_provider">Add custom provider</string>
     <string name="settings_dj_remove">Remove</string>
     <string name="settings_dj_voice">DJ voice</string>
     <string name="settings_dj_voice_enabled">The DJ speaks (voice)</string>
-    <string name="settings_dj_voice_control_enabled">Hands-free voice commands</string>
-    <string name="settings_dj_voice_control_desc">Keep listening for DJ commands while the DJ screen is open. The microphone stops when you leave the screen.</string>
     <string name="settings_dj_voice_lang">Voice language</string>
     <string name="settings_dj_voice_lang_system">System default (app language)</string>
     <string name="settings_dj_tts_engine">Voice engine</string>
@@ -1052,7 +1046,4 @@
     <string name="jam_leaving">Leaving room…</string>
     <string name="jam_host_participant">%1$s · host</string>
     <string name="jam_error">Room error: %1$s</string>
-    <string name="dj_voice_help_title">Voice control</string>
-    <string name="dj_voice_help_body">Tap the microphone in the request field and say one command. Tap it again for the next command.</string>
-    <string name="dj_voice_help_examples">“Play music” · “Pause” · “Next track” · “Previous track” · “Start DJ” · “Stop DJ” · “Change mood” · “Find some chill music”</string>
 </resources>

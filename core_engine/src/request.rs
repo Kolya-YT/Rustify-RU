@@ -37,6 +37,8 @@ pub const METHODS: &[&str] = &[
     "ytmLike",
     "ytmCreatePlaylist",
     "ytmAddToPlaylist",
+    "ymDeviceAuthStart",
+    "ymDeviceAuthPoll",
     "ymSignIn",
     "ymSignOut",
     "ymSearch",
@@ -130,6 +132,8 @@ fn run(method: &str, args: &Value) -> Result<String, String> {
             &arg::<String>(args, "id")?,
             &arg::<Vec<String>>(args, "videoIds")?,
         ))),
+        "ymDeviceAuthStart" => serialize_result(rt.block_on(yandex::device_auth_start::<Real>())),
+        "ymDeviceAuthPoll" => serialize_result(rt.block_on(yandex::device_auth_poll::<Real>(&arg::<String>(args, "deviceCode")?))),
         "ymSignIn" => serialize_result(rt.block_on(yandex::sign_in::<Real>(&arg::<String>(args, "token")?))),
         "ymSignOut" => {
             yandex::sign_out();
@@ -153,7 +157,7 @@ mod tests {
     fn a_missing_argument_says_which_and_never_panics() {
         for method in METHODS {
             // The ones that would touch the network or the disk need arguments first, or a session.
-            if matches!(*method, "devicesLeave" | "devicesPoll" | "ytmSignOut" | "ymSignOut" | "ymLikedTracks" | "ymLikedLibrary") {
+            if matches!(*method, "devicesLeave" | "devicesPoll" | "ytmSignOut" | "ymSignOut" | "ymDeviceAuthStart" | "ymLikedTracks" | "ymLikedLibrary") {
                 continue;
             }
             let answer: Value = serde_json::from_str(&answer(method, &json!({})).unwrap()).unwrap();

@@ -39,17 +39,3 @@ interface DjVoiceOutput {
     suspend fun probeGoogleTranslate(): Long?
     suspend fun probeVoice(voice: String): Long?
 }
-
-/**
- * Listening for a spoken request to the DJ ("something more upbeat"). Android's is `DjSpeech`
- * (SpeechRecognizer) behind the RECORD_AUDIO permission, which [listen] asks for first; a platform
- * with no recogniser answers false to [isAvailable].
- */
-interface DjListener {
-    fun isAvailable(): Boolean
-
-    /** Listens for one phrase; [onError] when nothing could be heard or recognised. */
-    fun listen(languageTag: String, onResult: (String) -> Unit, onError: () -> Unit)
-
-    fun stop()
-}

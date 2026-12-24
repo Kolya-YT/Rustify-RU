@@ -4,7 +4,6 @@ package com.varuna.rustify.ui
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.remember
 import androidx.compose.ui.unit.dp
 import com.varuna.rustify.audio.IosAudioSources
 import com.varuna.rustify.bridge.DownloadTask
@@ -14,11 +13,9 @@ import com.varuna.rustify.bridge.LocalFileLyrics
 import com.varuna.rustify.bridge.LyricsChain
 import com.varuna.rustify.dj.ChatModel
 import com.varuna.rustify.dj.DjAutoController
-import com.varuna.rustify.dj.DjListener
 import com.varuna.rustify.dj.DjProvider
 import com.varuna.rustify.dj.DjVoiceOutput
 import com.varuna.rustify.dj.HeuristicDjProvider
-import com.varuna.rustify.dj.IosDjListener
 import com.varuna.rustify.dj.IosDjVoice
 import com.varuna.rustify.engine.IosPlayerBackend
 import com.varuna.rustify.engine.StreamResolver
@@ -148,9 +145,6 @@ class IosAppServices(
     override suspend fun warmUpLocalDj() = Unit
 
     @Composable
-    override fun rememberDjListener(): DjListener = remember { IosDjListener() }
-
-    @Composable
     override fun LocalDjSettings() {
         Text(stringResource(Res.string.feature_not_on_platform), color = androidx.compose.ui.graphics.Color.Gray)
     }
@@ -166,9 +160,3 @@ class IosAppServices(
         com.varuna.rustify.sync.IosDriveAuth(platform).takeIf { it.isConfigured(com.varuna.rustify.sync.DriveAuth.BROWSER) }
 }
 
-/** No speech recognition here yet: the DJ screen says so when the microphone is pressed. */
-private object NoMicrophone : DjListener {
-    override fun isAvailable(): Boolean = false
-    override fun listen(languageTag: String, onResult: (String) -> Unit, onError: () -> Unit) = onError()
-    override fun stop() = Unit
-}

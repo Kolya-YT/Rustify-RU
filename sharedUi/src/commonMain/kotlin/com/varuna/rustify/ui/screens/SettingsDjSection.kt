@@ -271,24 +271,6 @@ fun DjSettingsSection() {
                             focusedContainerColor = Color(0xFF121212),
                             unfocusedContainerColor = Color(0xFF121212)
                         )
-                        var voiceControlEnabled by remember { mutableStateOf(com.varuna.rustify.dj.DjSettings.voiceControlEnabled(platform)) }
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(stringResource(Res.string.settings_dj_voice_control_enabled), color = Color.White, fontSize = 14.sp)
-                                Text(stringResource(Res.string.settings_dj_voice_control_desc), color = Color.Gray, fontSize = 12.sp)
-                            }
-                            Switch(
-                                checked = voiceControlEnabled,
-                                onCheckedChange = {
-                                    voiceControlEnabled = it
-                                    prefs.putBoolean(com.varuna.rustify.dj.DjSettings.KEY_VOICE_CONTROL_ENABLED, it)
-                                },
-                                colors = com.varuna.rustify.ui.theme.RustifySwitch.colors()
-                            )
-                        }
                         var djVoiceEnabled by remember { mutableStateOf(prefs.getBoolean(com.varuna.rustify.dj.DjSettings.KEY_VOICE_ENABLED, true)) }
                         var djVoiceLang by remember { mutableStateOf(prefs.getString(com.varuna.rustify.dj.DjSettings.KEY_VOICE_LANG) ?: "") }
                         var djVoiceCloudUrl by remember { mutableStateOf(prefs.getString(com.varuna.rustify.dj.DjSettings.KEY_VOICE_CLOUD_URL) ?: "") }

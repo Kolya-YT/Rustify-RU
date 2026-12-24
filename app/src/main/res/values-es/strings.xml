@@ -469,9 +469,6 @@
     <string name="dj_auto_stop">Parar DJ</string>
     <string name="dj_auto_now">Sonando: %1$s</string>
     <string name="dj_auto_preparing">Preparando tu sesión…</string>
-    <string name="dj_mic">Habla al DJ</string>
-    <string name="dj_mic_unavailable">Reconocimiento de voz no disponible en este dispositivo</string>
-    <string name="dj_mic_permission">Se necesita permiso de micrófono para hablar con el DJ</string>
     <string name="settings_dj_provider">Proveedor de IA</string>
     <string name="settings_dj_add_provider">Añadir proveedor personalizado</string>
     <string name="settings_dj_remove">Quitar</string>

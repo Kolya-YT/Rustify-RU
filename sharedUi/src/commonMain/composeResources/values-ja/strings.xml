@@ -229,9 +229,6 @@
     <string name="dj_auto_stop">DJを停止</string>
     <string name="dj_auto_now">再生中: %1$s</string>
     <string name="dj_auto_preparing">セッションを準備中…</string>
-    <string name="dj_mic">DJに話しかける</string>
-    <string name="dj_mic_unavailable">この端末では音声認識を利用できません</string>
-    <string name="dj_mic_permission">DJに話しかけるにはマイクの権限が必要です</string>
     <string name="settings_dj_provider">AIプロバイダー</string>
     <string name="settings_dj_add_provider">カスタムプロバイダーを追加</string>
     <string name="settings_dj_remove">削除</string>
@@ -1032,7 +1029,4 @@
     <string name="ytm_home_load_failed">YouTube Music から応答がありません。接続を確認してもう一度お試しください。</string>
     <string name="ytm_home_back">ホームに戻る</string>
     <string name="ytm_home_refresh">更新</string>
-    <string name="dj_voice_help_title">音声操作</string>
-    <string name="dj_voice_help_body">リクエスト欄のマイクを押して、1つのコマンドを話してください。次のコマンドではもう一度マイクを押します。</string>
-    <string name="dj_voice_help_examples">「音楽を再生」・「一時停止」・「次の曲」・「前の曲」・「DJを開始」・「DJを停止」・「ムードを変更」・「落ち着いた音楽を探して」</string>
 </resources>

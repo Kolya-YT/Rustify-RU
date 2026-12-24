@@ -35,6 +35,23 @@ data class BackupKey(val key: String = "", val salt: String = "", val cost: Cost
     data class Cost(val memoryKib: Int = 0, val passes: Int = 0, val lanes: Int = 0)
 }
 
+/** Yandex Music OAuth device code; the password is entered only on Yandex's page. */
+@Serializable
+data class YandexDeviceCode(
+    val deviceCode: String = "",
+    val userCode: String = "",
+    val verificationUrl: String = "https://oauth.yandex.ru/device",
+    val interval: Long = 5,
+    val expiresIn: Long = 300,
+)
+
+/** One response from polling Yandex OAuth's device grant. */
+@Serializable
+data class YandexDeviceAuthPoll(
+    val pending: Boolean = false,
+    val accessToken: String = "",
+)
+
 /** Whose YouTube Music account it is. */
 @Serializable
 data class YtmAccount(val name: String = "", val handle: String = "", val imageUrl: String = "")
@@ -121,6 +138,9 @@ object CoreRequests {
     suspend fun ytmAddToPlaylist(id: String, videoIds: List<String>) =
         done("ytmAddToPlaylist") { put("id", id); put("videoIds", strings(videoIds)) }
 
+    suspend fun ymDeviceAuthStart(): YandexDeviceCode = decodeCheckedWire(ask("ymDeviceAuthStart"))
+    suspend fun ymDeviceAuthPoll(deviceCode: String): YandexDeviceAuthPoll =
+        decodeCheckedWire(ask("ymDeviceAuthPoll") { put("deviceCode", deviceCode) })
     suspend fun ymSignIn(token: String): YandexAccount = decodeCheckedWire(ask("ymSignIn") { put("token", token) })
     suspend fun ymSignOut() = done("ymSignOut")
     suspend fun ymSearch(query: String): YandexSearchResults = decodeCheckedWire(ask("ymSearch") { put("query", query) })

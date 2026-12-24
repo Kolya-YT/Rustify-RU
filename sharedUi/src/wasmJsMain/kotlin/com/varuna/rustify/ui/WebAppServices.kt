@@ -11,12 +11,10 @@ import com.varuna.rustify.bridge.FullTrack
 import com.varuna.rustify.bridge.LyricsChain
 import com.varuna.rustify.dj.ChatModel
 import com.varuna.rustify.dj.DjAutoController
-import com.varuna.rustify.dj.DjListener
 import com.varuna.rustify.dj.DjProvider
 import com.varuna.rustify.dj.DjVoiceOutput
 import com.varuna.rustify.dj.HeuristicDjProvider
 import com.varuna.rustify.dj.WebDjVoice
-import com.varuna.rustify.dj.WebDjListener
 import com.varuna.rustify.jam.JamSession
 import com.varuna.rustify.platform.ServerKeyValueStore
 import com.varuna.rustify.player.AudioSettings
@@ -55,7 +53,7 @@ class WebAppServices(
 ) : AppServices {
     override fun can(feature: AppServices.Feature): Boolean = when (feature) {
         AppServices.Feature.DJ, AppServices.Feature.TRANSLATION, AppServices.Feature.VIDEO -> true
-        AppServices.Feature.DJ_VOICE -> djListener.isAvailable()
+        AppServices.Feature.DJ_VOICE -> true
         AppServices.Feature.DOWNLOADS -> serverDownloads
         else -> false
     }
@@ -142,14 +140,10 @@ class WebAppServices(
     override fun djNext() = DjAutoController.next()
 
     override val djVoice: DjVoiceOutput = WebDjVoice(platform, onVoice)
-    private val djListener = WebDjListener()
 
     override fun localDjProvider(): DjProvider = HeuristicDjProvider()
 
     override suspend fun warmUpLocalDj() = Unit
-
-    @Composable
-    override fun rememberDjListener(): DjListener = djListener
 
     @Composable
     override fun LocalDjSettings() {
@@ -163,8 +157,3 @@ class WebAppServices(
     override val travel: com.varuna.rustify.travel.TravelPlatform get() = com.varuna.rustify.travel.WebTravelPlatform
 }
 
-private object NoMicrophone : DjListener {
-    override fun isAvailable(): Boolean = false
-    override fun listen(languageTag: String, onResult: (String) -> Unit, onError: () -> Unit) = onError()
-    override fun stop() = Unit
-}
