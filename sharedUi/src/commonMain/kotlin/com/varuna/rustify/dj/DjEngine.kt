@@ -226,7 +226,6 @@ class DjEngine(
         // "energetic" while a chill track played kept returning chill). Fall back to now-playing only
         // if the request produced no usable seed (e.g. a blank automix request that resolved nothing).
         var radioSeedTrackId: String? = null
-        var moodResolved = false
 
         for (seed in seeds) {
             if (pool.size >= targetCount * 2) break
@@ -248,7 +247,6 @@ class DjEngine(
                         // the emulator in 4.4.
                         val found = DjMoodTracks.of(repo, seed.value)
                         add(found)
-                        moodResolved = moodResolved || found.isNotEmpty()
                     }
                     DjSeed.Type.TRACK -> {
                         // That one song: the rest of the results are songs with a title like it.
@@ -278,10 +276,9 @@ class DjEngine(
             }
         }
 
-        // Fall back to the now-playing track only if the request produced no usable seed — and never
-        // after a mood: the radio of whatever happens to be playing is the opposite of "something chill"
-        // half the time.
-        if (radioSeedTrackId == null && !moodResolved) radioSeedTrackId = nowPlaying?.id
+        // Use the current track only for a blank automix. If a requested artist, song or mood has
+        // no result, never substitute an unrelated radio based on whatever happened to be playing.
+        if (radioSeedTrackId == null && seeds.isEmpty()) radioSeedTrackId = nowPlaying?.id
 
         // Primary signal: radio of the best seed (≈50 similar tracks).
         radioSeedTrackId?.let { id ->
