@@ -12,8 +12,9 @@ class HeuristicDjProvider : DjProvider {
 
     override suspend fun plan(context: DjContext, request: String): DjPlan {
         val req = request.trim().lowercase()
+        val ru = context.language.startsWith("ru")
         val es = context.language.startsWith("es")
-        fun l(esText: String, enText: String) = if (es) esText else enText
+        fun l(ruText: String, esText: String, enText: String) = when { ru -> ruText; es -> esText; else -> enText }
 
         val seeds = mutableListOf<DjSeed>()
         val introParts = mutableListOf<String>()
@@ -21,19 +22,19 @@ class HeuristicDjProvider : DjProvider {
         // 1) "más de X" / "more X" / "like X".
         extractMoreOf(req)?.let { target ->
             seeds += DjSeed(DjSeed.Type.ARTIST, target)
-            introParts += l("Poniendo más de $target", "Playing more $target")
+            introParts += l("Добавляю больше музыки $target", "Poniendo más de $target", "Playing more $target")
         }
 
         // 2) Approximate vibe from keywords (mood-by-text).
-        val vibe = detectVibe(req, es)
+        val vibe = detectVibe(req, ru, es)
         if (vibe != null) {
             seeds += DjSeed(DjSeed.Type.MOOD, vibe.query)
             introParts += vibe.intro
         }
 
         // 3) Discovery vs familiar.
-        val discovery = req.containsAny("descubr", "discover", "nuevo", "new music", "sorpr", "surprise")
-        val familiar = req.containsAny("conocid", "familiar", "favorit", "lo de siempre", "my favor")
+        val discovery = req.containsAny("нов", "открой", "неизвест", "открыти", "discover", "nuevo", "new music", "surprise")
+        val familiar = req.containsAny("знаком", "любим", "избран", "как обычно", "conocid", "familiar", "favorit", "lo de siempre", "my favor")
 
         if (discovery) {
             // The app language is a soft discovery preference, not a hard filter. For Russian UI,
@@ -89,23 +90,23 @@ class HeuristicDjProvider : DjProvider {
 
     private data class Vibe(val query: String, val intro: String)
 
-    private fun detectVibe(req: String, es: Boolean): Vibe? {
-        fun l(esText: String, enText: String) = if (es) esText else enText
+    private fun detectVibe(req: String, ru: Boolean, es: Boolean): Vibe? {
+        fun l(ruText: String, esText: String, enText: String) = when { ru -> ruText; es -> esText; else -> enText }
         return when {
             // Focus and workout are their own moods: folded into "chill" and "party" they got lo-fi beats
             // for studying and dance pop for the gym, which is close but not what was asked.
             req.containsAny("study", "estudiar", "focus", "concentr", "trabaj", "work mode") ->
-                Vibe("focus", l("Algo para concentrarse", "Something to focus to"))
+                Vibe("focus", l("Музыка для концентрации", "Algo para concentrarse", "Something to focus to"))
             req.containsAny("workout", "gym", "entren", "correr", "running") ->
-                Vibe("workout", l("A tope para entrenar", "Workout mode"))
+                Vibe("workout", l("Энергичная музыка для тренировки", "A tope para entrenar", "Workout mode"))
             req.containsAny("tranquil", "chill", "relax", "calma", "suave") ->
-                Vibe("chill", l("Bajando el ritmo", "Slowing things down"))
+                Vibe("chill", l("Что-нибудь спокойное и расслабляющее", "Bajando el ritmo", "Slowing things down"))
             req.containsAny("energí", "energy", "fiesta", "party", "hype", "baila", "dance") ->
-                Vibe("party", l("Subiendo la energía", "Turning up the energy"))
+                Vibe("party", l("Добавляю энергии и драйва", "Subiendo la energía", "Turning up the energy"))
             req.containsAny("triste", "sad", "melanc", "llov", "rain") ->
-                Vibe("sad", l("Poniendo algo más melancólico", "Going a bit more melancholic"))
+                Vibe("sad", l("Что-нибудь меланхоличное", "Poniendo algo más melancólico", "Going a bit more melancholic"))
             req.containsAny("feliz", "happy", "alegr", "good vibes") ->
-                Vibe("happy", l("Poniendo buen rollo", "Bringing the good vibes"))
+                Vibe("happy", l("Позитивная музыка для хорошего настроения", "Poniendo buen rollo", "Bringing the good vibes"))
             else -> null
         }
     }
@@ -115,7 +116,7 @@ class HeuristicDjProvider : DjProvider {
      * Returns the text after the marker, or null if it does not apply.
      */
     private fun extractMoreOf(req: String): String? {
-        val markers = listOf("más de ", "mas de ", "más como ", "mas como ", "more of ", "more like ", "more from ", "more ", "like ", "similar a ", "parecido a ")
+        val markers = listOf("больше песен ", "больше музыки ", "побольше ", "похожее на ", "в стиле ", "как у ", "más de ", "mas de ", "más como ", "mas como ", "more of ", "more like ", "more from ", "more ", "like ", "similar a ", "parecido a ")
         for (m in markers) {
             val i = req.indexOf(m)
             if (i >= 0) {
