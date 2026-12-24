@@ -113,9 +113,6 @@ class AndroidAppServices(context: Context) : AppServices {
     }
 
     @Composable
-    override fun rememberDjListener(): com.varuna.rustify.dj.DjListener = com.varuna.rustify.dj.rememberAndroidDjListener()
-
-    @Composable
     override fun LocalDjSettings() = com.varuna.rustify.ui.screens.NanoModelPanel()
 
     // Gemini Nano, the same model the DJ's local mode uses.
