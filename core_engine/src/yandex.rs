@@ -1,0 +1,272 @@
+// core_engine/src/yandex.rs
+//
+// Yandex Music's undocumented web API. Credentials stay in the app's settings store,
+// are sent only to api.music.yandex.net, and are never forwarded to the audio CDN.
+
+use crate::env::{Env, EnvError, HttpRequest};
+use crate::errors::{Classify, ErrorKind};
+use base64::Engine as _;
+use hmac::{Hmac, Mac};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sha2::Sha256;
+use std::fmt;
+use std::sync::Mutex;
+use url::form_urlencoded;
+
+const API: &str = "https://api.music.yandex.net";
+const CLIENT: &str = "YandexMusicDesktopAppWindows/5.95.0";
+const SIGN_KEY: &[u8] = b"kzqU4XhfCaY6B6JTHODeq5";
+const TIMEOUT_MS: u64 = 15_000;
+const STREAM_TTL_MS: u64 = 45_000;
+
+static TOKEN: Mutex<Option<String>> = Mutex::new(None);
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum YandexError {
+    NotAuthenticated,
+    Network(String),
+    Status(u16, String),
+    InvalidResponse(String),
+}
+
+impl fmt::Display for YandexError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotAuthenticated => write!(f, "Yandex Music: account is not connected"),
+            Self::Network(message) => write!(f, "Yandex Music network error: {message}"),
+            Self::Status(status, message) => write!(f, "Yandex Music HTTP {status}: {message}"),
+            Self::InvalidResponse(message) => write!(f, "Yandex Music response: {message}"),
+        }
+    }
+}
+
+impl std::error::Error for YandexError {}
+
+impl Classify for YandexError {
+    fn kind(&self) -> ErrorKind {
+        match self {
+            Self::NotAuthenticated | Self::Status(401, _) => ErrorKind::Auth,
+            Self::Network(_) => ErrorKind::Transient,
+            Self::Status(429, _) => ErrorKind::RateLimited,
+            Self::Status(status, _) if (500..600).contains(status) => ErrorKind::Transient,
+            Self::Status(_, _) | Self::InvalidResponse(_) => ErrorKind::Permanent,
+        }
+    }
+}
+
+impl From<EnvError> for YandexError {
+    fn from(error: EnvError) -> Self {
+        match error {
+            EnvError::Fetch(message) => Self::Network(message),
+            other => Self::InvalidResponse(other.message()),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct YandexAccount {
+    pub uid: String,
+    pub login: String,
+    pub display_name: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct YandexArtist {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct YandexTrack {
+    pub id: String,
+    pub title: String,
+    pub artists: Vec<YandexArtist>,
+    pub album_id: String,
+    pub album_title: String,
+    pub duration_ms: u64,
+    pub cover_url: String,
+    pub explicit: bool,
+    pub available: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct YandexSearchResults {
+    pub tracks: Vec<YandexTrack>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct YandexStream {
+    pub url: String,
+    pub expires_at_ms: u64,
+    pub mime_type: String,
+}
+
+fn token() -> Result<String, YandexError> {
+    TOKEN.lock().unwrap_or_else(|e| e.into_inner()).clone().ok_or(YandexError::NotAuthenticated)
+}
+
+fn value_id(value: &Value) -> String {
+    value.as_str().map(str::to_owned).or_else(|| value.as_i64().map(|n| n.to_string())).unwrap_or_default()
+}
+
+fn map_track(value: &Value) -> Option<YandexTrack> {
+    let id = value_id(&value["id"]);
+    let title = value["title"].as_str().unwrap_or_default().to_owned();
+    if id.is_empty() || title.is_empty() { return None; }
+    let artists = value["artists"].as_array().into_iter().flatten().map(|artist| YandexArtist {
+        id: value_id(&artist["id"]),
+        name: artist["name"].as_str().unwrap_or_default().to_owned(),
+    }).filter(|artist| !artist.name.is_empty()).collect();
+    let album = value["albums"].as_array().and_then(|albums| albums.first());
+    let album_id = album.map(|a| value_id(&a["id"])).unwrap_or_default();
+    let album_title = album.and_then(|a| a["title"].as_str()).unwrap_or_default().to_owned();
+    let cover = value["coverUri"].as_str().or_else(|| album.and_then(|a| a["coverUri"].as_str())).unwrap_or_default();
+    let cover_url = if cover.is_empty() { String::new() } else {
+        format!("https://{}", cover.replace("%%", "400x400").trim_start_matches("https://"))
+    };
+    Some(YandexTrack {
+        id,
+        title,
+        artists,
+        album_id,
+        album_title,
+        duration_ms: value["durationMs"].as_u64().unwrap_or(0),
+        cover_url,
+        explicit: value["contentWarning"].as_str().map(|s| s == "explicit").unwrap_or(false),
+        available: value["available"].as_bool().unwrap_or(true),
+    })
+}
+
+async fn get<E: Env>(path_and_query: &str, access_token: &str) -> Result<Value, YandexError> {
+    let response = E::fetch(
+        HttpRequest::get(format!("{API}{path_and_query}"))
+            .header("Authorization", format!("OAuth {access_token}"))
+            .header("X-Yandex-Music-Client", CLIENT)
+            .header("Accept", "application/json")
+            .timeout_ms(TIMEOUT_MS),
+    ).await?;
+    if !response.is_success() {
+        if response.status == 401 { return Err(YandexError::NotAuthenticated); }
+        return Err(YandexError::Status(response.status, response.text()));
+    }
+    response.json::<Value>().map_err(Into::into)
+}
+
+pub async fn sign_in<E: Env>(access_token: &str) -> Result<YandexAccount, YandexError> {
+    let access_token = access_token.trim();
+    if access_token.is_empty() { return Err(YandexError::NotAuthenticated); }
+    let response = get::<E>("/account/status", access_token).await?;
+    let account = &response["result"]["account"];
+    let uid = value_id(&account["uid"]);
+    if uid.is_empty() {
+        return Err(YandexError::InvalidResponse("account/status returned no account uid".into()));
+    }
+    let result = YandexAccount {
+        uid,
+        login: account["login"].as_str().unwrap_or_default().to_owned(),
+        display_name: account["displayName"].as_str().unwrap_or_default().to_owned(),
+    };
+    *TOKEN.lock().unwrap_or_else(|e| e.into_inner()) = Some(access_token.to_owned());
+    Ok(result)
+}
+
+pub fn sign_out() {
+    *TOKEN.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+pub async fn search<E: Env>(query: &str) -> Result<YandexSearchResults, YandexError> {
+    let access_token = token()?;
+    let mut params = form_urlencoded::Serializer::new(String::new());
+    params.append_pair("text", query);
+    params.append_pair("type", "track");
+    params.append_pair("page", "0");
+    params.append_pair("nocorrect", "false");
+    let response = get::<E>(&format!("/search?{}", params.finish()), &access_token).await?;
+    let tracks = response["result"]["tracks"]["results"].as_array().into_iter().flatten()
+        .filter_map(map_track).collect();
+    Ok(YandexSearchResults { tracks })
+}
+
+pub async fn track<E: Env>(id: &str) -> Result<YandexTrack, YandexError> {
+    let access_token = token()?;
+    let response = get::<E>(&format!("/tracks/{}", urlencoding::encode(id)), &access_token).await?;
+    let result = response["result"].as_array().and_then(|items| items.first())
+        .or_else(|| response["result"].as_object().map(|_| &response["result"]))
+        .ok_or_else(|| YandexError::InvalidResponse("track response contained no track".into()))?;
+    map_track(result).ok_or_else(|| YandexError::InvalidResponse("track response had no id or title".into()))
+}
+
+fn file_info_signature(track_id: &str, timestamp: u64) -> String {
+    let message = format!("{timestamp}{track_id}hqmp3aacraw");
+    let mut mac = Hmac::<Sha256>::new_from_slice(SIGN_KEY).expect("HMAC accepts every key size");
+    mac.update(message.as_bytes());
+    let mut encoded = base64::engine::general_purpose::STANDARD.encode(mac.finalize().into_bytes());
+    encoded.pop();
+    encoded
+}
+
+pub async fn stream<E: Env>(id: &str) -> Result<YandexStream, YandexError> {
+    let access_token = token()?;
+    let timestamp = (E::now_ms() / 1000).max(0) as u64;
+    let signature = file_info_signature(id, timestamp);
+    let mut params = form_urlencoded::Serializer::new(String::new());
+    params.append_pair("ts", &timestamp.to_string());
+    params.append_pair("trackId", id);
+    params.append_pair("quality", "hq");
+    params.append_pair("codecs", "mp3,aac");
+    params.append_pair("transports", "raw");
+    params.append_pair("sign", &signature);
+    let response = get::<E>(&format!("/get-file-info?{}", params.finish()), &access_token).await?;
+    let info = response["result"]["fileInfo"].as_object()
+        .map(|_| &response["result"]["fileInfo"])
+        .unwrap_or(&response["result"]);
+    let url = info["urls"].as_array().and_then(|urls| urls.first()).and_then(Value::as_str)
+        .or_else(|| info["url"].as_str())
+        .filter(|url| url.starts_with("https://"))
+        .ok_or_else(|| YandexError::InvalidResponse("file-info response contained no HTTPS audio URL".into()))?
+        .to_owned();
+    let codec = info["codec"].as_str().unwrap_or("mp3");
+    let mime_type = if codec.contains("aac") { "audio/mp4" } else { "audio/mpeg" }.to_owned();
+    Ok(YandexStream {
+        url,
+        expires_at_ms: E::now_ms().max(0) as u64 + STREAM_TTL_MS,
+        mime_type,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn track_mapping_keeps_yandex_identity_and_metadata() {
+        let value = json!({
+            "id": 12345,
+            "title": "Test track",
+            "durationMs": 180000,
+            "coverUri": "avatars.yandex.net/get-music-content/abc/%%",
+            "artists": [{"id": 42, "name": "Artist"}],
+            "albums": [{"id": 99, "title": "Album"}],
+            "available": true
+        });
+        let track = map_track(&value).unwrap();
+        assert_eq!(track.id, "12345");
+        assert_eq!(track.title, "Test track");
+        assert_eq!(track.artists[0].name, "Artist");
+        assert_eq!(track.album_id, "99");
+        assert_eq!(track.cover_url, "https://avatars.yandex.net/get-music-content/abc/400x400");
+    }
+
+    #[test]
+    fn signature_is_stable_for_the_same_timestamp() {
+        assert_eq!(file_info_signature("12345", 1_700_000_000), file_info_signature("12345", 1_700_000_000));
+        assert!(!file_info_signature("12345", 1_700_000_000).is_empty());
+    }
+}

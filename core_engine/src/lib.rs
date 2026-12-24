@@ -51,6 +51,7 @@ pub mod spotify;
 pub mod subsonic;
 pub mod types;
 pub mod youtube;
+pub mod yandex;
 
 /// The wire contract between this crate and `bridge/SpotifyModels.kt`, written down as checked-in
 /// JSON. Test-only: it produces nothing the app links against.

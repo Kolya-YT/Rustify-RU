@@ -37,6 +37,11 @@ pub const METHODS: &[&str] = &[
     "ytmLike",
     "ytmCreatePlaylist",
     "ytmAddToPlaylist",
+    "ymSignIn",
+    "ymSignOut",
+    "ymSearch",
+    "ymTrack",
+    "ymStream",
 ];
 
 fn arg<T: DeserializeOwned>(args: &Value, key: &str) -> Result<T, String> {
@@ -122,6 +127,14 @@ fn run(method: &str, args: &Value) -> Result<String, String> {
             &arg::<String>(args, "id")?,
             &arg::<Vec<String>>(args, "videoIds")?,
         ))),
+        "ymSignIn" => serialize_result(rt.block_on(yandex::sign_in::<Real>(&arg::<String>(args, "token")?))),
+        "ymSignOut" => {
+            yandex::sign_out();
+            json!({ "success": true }).to_string()
+        }
+        "ymSearch" => serialize_result(rt.block_on(yandex::search::<Real>(&arg::<String>(args, "query")?))),
+        "ymTrack" => serialize_result(rt.block_on(yandex::track::<Real>(&arg::<String>(args, "id")?))),
+        "ymStream" => serialize_result(rt.block_on(yandex::stream::<Real>(&arg::<String>(args, "id")?))),
         _ => return Err(format!("unknown method: {method}")),
     })
 }
