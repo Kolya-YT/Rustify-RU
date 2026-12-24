@@ -1038,4 +1038,5 @@
     <string name="home_mix_description">%1$s · 最近の再生履歴に基づく</string>
     <string name="home_mix_tracks">%1$d 曲</string>
     <string name="home_mix_loading">ミックスを準備中…</string>
+    <string name="home_mix_new_releases_description">%1$s · 新作</string>
 </resources>
