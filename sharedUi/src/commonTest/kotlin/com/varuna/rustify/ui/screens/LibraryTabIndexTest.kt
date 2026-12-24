@@ -5,7 +5,7 @@ import kotlin.test.assertEquals
 
 class LibraryTabIndexTest {
     private fun visibleIndex(tabs: List<LibraryTab>, selected: LibraryTab): Int =
-        tabs.indexOf(selected).takeIf { it >= 0 } ?: 0
+        visibleLibraryTabIndex(tabs, selected)
 
     @Test
     fun filtered_tabs_use_visible_position_not_enum_ordinal() {
