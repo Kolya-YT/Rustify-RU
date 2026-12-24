@@ -262,7 +262,12 @@ pub async fn ytm_get_playlist(playlist_id: &str) -> Option<YtmPlaylist> {
 /// Fetches independent radio playlists for up to five seed tracks in parallel.
 /// RustyPipe's music_radio_track is the same API already used by ytm_home's quick picks.
 fn radio_seed_batch(seeds: &[String]) -> Vec<String> {
-    seeds.iter().filter(|id| !id.is_empty()).take(5).cloned().collect()
+    let mut seen = std::collections::HashSet::new();
+    seeds.iter()
+        .filter(|id| !id.is_empty() && seen.insert(id.as_str()))
+        .take(5)
+        .cloned()
+        .collect()
 }
 
 fn unique_radio_tracks(groups: Vec<Vec<YtmTrack>>) -> Vec<YtmTrack> {
@@ -496,6 +501,8 @@ mod home_tests {
     fn radio_seed_batch_is_bounded_to_five_nonempty_ids() {
         let seeds = vec!["a".into(), "".into(), "b".into(), "c".into(), "d".into(), "e".into(), "f".into()];
         assert_eq!(radio_seed_batch(&seeds), vec!["a", "b", "c", "d", "e"]);
+        let duplicates = vec!["same".into(), "same".into(), "next".into()];
+        assert_eq!(radio_seed_batch(&duplicates), vec!["same", "next"]);
     }
 
     #[test]
