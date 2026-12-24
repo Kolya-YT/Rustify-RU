@@ -1032,6 +1032,11 @@
     <string name="ytm_home_refresh">更新</string>
 
     <string name="home_mixes_title">あなたへのミックス</string>
+    <string name="home_mix_my">マイミックス</string>
+    <string name="home_mix_discoveries">新しい発見</string>
+    <string name="home_mix_favorites">お気に入り</string>
+    <string name="home_mix_new_releases">新着</string>
+    <string name="home_recommendations_title">あなたへのおすすめ</string>
     <string name="home_mix_filter_all">すべて</string>
     <string name="home_mix_filter_spotify">Spotify</string>
     <string name="home_mix_filter_ytm">YouTube Music</string>
