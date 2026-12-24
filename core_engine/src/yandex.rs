@@ -200,7 +200,6 @@ pub async fn device_auth_start<E: Env>() -> Result<YandexDeviceCode, YandexError
     ];
     let response = E::fetch(
         HttpRequest::new(Method::Post, format!("{OAUTH}/device/code"))
-            .header("Content-Type", "application/x-www-form-urlencoded")
             .header("Accept", "application/json")
             .timeout_ms(TIMEOUT_MS)
             .body_form(&pairs),
@@ -236,7 +235,6 @@ pub async fn device_auth_poll<E: Env>(device_code: &str) -> Result<YandexDeviceA
     ];
     let response = E::fetch(
         HttpRequest::new(Method::Post, format!("{OAUTH}/token"))
-            .header("Content-Type", "application/x-www-form-urlencoded")
             .header("Accept", "application/json")
             .timeout_ms(TIMEOUT_MS)
             .body_form(&pairs),
@@ -325,7 +323,6 @@ pub async fn like<E: Env>(track_id: &str, liked: bool) -> Result<(), YandexError
         HttpRequest::new(Method::Post, format!("{API}/users/{}/likes/tracks/{action}", urlencoding::encode(&user_id)))
             .header("Authorization", format!("OAuth {access_token}"))
             .header("X-Yandex-Music-Client", CLIENT)
-            .header("Content-Type", "application/x-www-form-urlencoded")
             .header("Accept", "application/json")
             .timeout_ms(TIMEOUT_MS)
             .body_form(&[("track-ids", track_id)]),
