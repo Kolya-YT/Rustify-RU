@@ -38,23 +38,23 @@ fun rememberAndroidDjListener(): DjListener {
     val speech = remember { DjSpeech(context) }
     // What to do once the permission is granted: the listen that asked for it.
     val pending = remember { arrayOfNulls<Pair<() -> Unit, () -> Unit>>(1) }
+    val permissionDenied = remember { booleanArrayOf(false) }
     val micPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         val callbacks = pending[0]
         pending[0] = null
         if (granted) {
-            permissionDenied = false
+            permissionDenied[0] = false
             callbacks?.first?.invoke()
         } else {
-            permissionDenied = true
+            permissionDenied[0] = true
             callbacks?.second?.invoke()
         }
     }
     return remember(speech, micPermLauncher) {
-        var permissionDenied = false
         object : DjListener {
-            override fun isAvailable(): Boolean = speech.isAvailable() && !permissionDenied
+            override fun isAvailable(): Boolean = speech.isAvailable() && !permissionDenied[0]
 
             override fun listen(languageTag: String, onResult: (String) -> Unit, onError: () -> Unit) {
                 val start = { speech.start(languageTag = languageTag, onResult = onResult, onError = { onError() }) }
