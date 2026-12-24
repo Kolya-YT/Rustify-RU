@@ -4,6 +4,7 @@ import com.varuna.rustify.bridge.FullTrack
 import com.varuna.rustify.bridge.SpotifyRepository
 import com.varuna.rustify.bridge.YandexAccountSession
 import com.varuna.rustify.bridge.YandexMusicRepository
+import com.varuna.rustify.bridge.YtmAccountSession
 import com.varuna.rustify.bridge.YtMusicRepository
 import com.varuna.rustify.bridge.toFullTrack
 import com.varuna.rustify.ui.AppPlatform
@@ -40,7 +41,7 @@ object HomeMixesRepository {
     ): List<HomeMix> = coroutineScope {
         val sources = buildList {
             if (spotifyConnected) add("spotify")
-            add("ytm")
+            if (YtmAccountSession.isConnected) add("ytm")
             if (YandexAccountSession.isConnected) add("yandex")
         }
         val jobs = sources.flatMap { source ->
@@ -48,6 +49,7 @@ object HomeMixesRepository {
                 add(async { personalMix(platform, spotify, ytm, yandex, source, nowPlaying, queue) })
                 if (source == "spotify") add(async { spotifyNewReleases(spotify) })
                 if (source == "ytm") add(async { ytmNewReleases(ytm) })
+                if (source == "yandex") add(async { yandexNewReleases(yandex) })
             }
         }
         jobs.awaitAll().filterNotNull()
@@ -86,6 +88,15 @@ object HomeMixesRepository {
         }.distinctBy { it.id }
         if (tracks.isEmpty()) null else HomeMix("new-spotify", "spotify", tracks, "new_releases")
     }.getOrNull()
+
+
+    /** Yandex's personalized new-releases landing shelf, expanded into playable tracks. */
+    private suspend fun yandexNewReleases(yandex: YandexMusicRepository): HomeMix? = withTimeoutOrNull(25_000L) {
+        runCatching {
+            val tracks = yandex.newReleases().filter { it.available }.map { it.toFullTrack() }.distinctBy { it.id }
+            if (tracks.isEmpty()) null else HomeMix("new-yandex", "yandex", tracks, "new_releases")
+        }.getOrNull()
+    }
 
     /** YouTube Music's own new-albums shelf, with a few tracks from each release. */
     private suspend fun ytmNewReleases(ytm: YtMusicRepository): HomeMix? = withTimeoutOrNull(12_000L) {
