@@ -26,6 +26,15 @@ class HeuristicDjProvider : DjProvider {
             introParts += l("Добавляю больше музыки $target", "Poniendo más de $target", "Playing more $target")
         }
 
+        // Russian requests commonly name an artist as "музыку группы X" or "песни группы X".
+        // Searching the whole sentence as a track title produced unrelated matches.
+        extractRussianArtist(req)?.let { artist ->
+            if (seeds.none { it.type == DjSeed.Type.ARTIST }) {
+                seeds += DjSeed(DjSeed.Type.ARTIST, artist)
+                introParts += l("Подбираю песни группы $artist", "Buscando música de $artist", "Finding music by $artist")
+            }
+        }
+
         // 2) Approximate vibe from keywords (mood-by-text).
         val vibe = detectVibe(req, ru, es)
         if (vibe != null) {
@@ -123,6 +132,18 @@ class HeuristicDjProvider : DjProvider {
             if (i >= 0) {
                 val rest = req.substring(i + m.length).trim()
                 if (rest.isNotBlank() && rest.length in 2..60) return rest
+            }
+        }
+        return null
+    }
+
+    private fun extractRussianArtist(req: String): String? {
+        val markers = listOf("музыку группы ", "песни группы ", "треки группы ", "музыку исполнителя ", "песни исполнителя ", "треков группы ")
+        for (marker in markers) {
+            val at = req.indexOf(marker)
+            if (at >= 0) {
+                val name = req.substring(at + marker.length).trim().trimEnd('.', '!', '?', ',')
+                if (name.length in 2..60) return name
             }
         }
         return null
