@@ -117,6 +117,9 @@ fun HomeScreen(
     var selectedRecommendationSource by rememberSaveable { mutableStateOf("all") }
     val homeListState = rememberLazyListState()
     var requestedLoadSize by remember { mutableStateOf(-1) }
+    LaunchedEffect(recommendationTracks.firstOrNull()?.let(RecommendationRanker::canonicalKey)) {
+        requestedLoadSize = -1
+    }
     LaunchedEffect(homeListState, recommendationTracks.size, recommendationsLoading, recommendationsHasMore) {
         if (recommendationTracks.isEmpty() || recommendationsLoading || !recommendationsHasMore) return@LaunchedEffect
         snapshotFlow {
