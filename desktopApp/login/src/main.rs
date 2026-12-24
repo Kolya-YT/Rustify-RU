@@ -237,7 +237,7 @@ fn find_youtube(webview: &WebView) -> Option<String> {
         .iter()
         .filter(|c| c.domain().is_some_and(|d| d.trim_start_matches('.') == "youtube.com" || d.ends_with(".youtube.com")))
         .collect();
-    ours.iter().any(|c| c.name() == "SAPISID" && !c.value().is_empty()).then(|| {
+    ours.iter().any(|c| matches!(c.name(), "SAPISID" | "__Secure-3PAPISID") && !c.value().is_empty()).then(|| {
         ours.iter().map(|c| format!("{}={}", c.name(), c.value())).collect::<Vec<_>>().join("; ")
     })
 }
