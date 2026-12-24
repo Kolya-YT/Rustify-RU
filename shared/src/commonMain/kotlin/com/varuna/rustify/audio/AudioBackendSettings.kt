@@ -190,6 +190,18 @@ object AudioBackendSettings {
         }
     }
 
+    /** Turns [id] off in both orders without removing its saved position. */
+    fun disable(prefs: KeyValueStore, id: String) {
+        enabledElsewhere.value++
+        for (key in listOf(KEY_STREAM, KEY_DOWNLOAD)) {
+            val raw = prefs.getString(key) ?: continue
+            val entries = entriesIn(raw) ?: continue
+            if (entries.any { it.id == id && it.enabled }) {
+                saveOrder(prefs, key, entries.map { if (it.id == id) it.copy(enabled = false) else it })
+            }
+        }
+    }
+
     /** Whether [id] is switched on in the stored stream order (false when nothing is stored). */
     fun isEnabled(prefs: KeyValueStore, id: String): Boolean =
         prefs.getString(KEY_STREAM)?.let { entriesIn(it) }?.any { it.id == id && it.enabled } == true
