@@ -130,6 +130,9 @@ object YandexAccountSession {
             true
         } catch (e: Exception) {
             account = null
+            // Do not preserve an old token or leave the provider enabled after rejected credentials.
+            store.remove(YandexSettings.KEY_TOKEN)
+            AudioBackendSettings.disable(store, YandexAudioSource.ID)
             problem = e.message ?: "Yandex authorization failed"
             false
         } finally {
