@@ -99,6 +99,7 @@ class AddonAudioSource(
         val kind = when (ref) {
             is TrackRef.Spotify -> "spotify"
             is TrackRef.Ytm -> "ytm"
+            is TrackRef.Yandex -> "yandex"
             // Never sent: see the class comment.
             is TrackRef.Local, is TrackRef.SpotifyLocal -> return null
         }
@@ -107,7 +108,11 @@ class AddonAudioSource(
 
         return buildJsonObject {
             put("kind", kind)
-            put("id", if (ref is TrackRef.Ytm) ref.videoId else ref.raw)
+            put("id", when (ref) {
+                is TrackRef.Ytm -> ref.videoId
+                is TrackRef.Yandex -> ref.trackId
+                else -> ref.raw
+            })
             put("title", track.name)
             put("artists", JsonArray(track.artists.map { JsonPrimitive(it.name) }))
             put("duration_ms", track.durationMs)

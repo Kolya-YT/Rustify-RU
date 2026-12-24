@@ -74,6 +74,7 @@ class StreamResolver(
             // Only a file:// URI names one; a phone's content:// track has nothing here to open.
             is TrackRef.Local -> return if (ref.uri.startsWith("file:")) Stream(url = ref.uri) else null
             is TrackRef.Ytm -> if (chosen == null) keptCopy?.invoke(track)?.let { return it }
+            is TrackRef.Yandex -> if (chosen == null) keptCopy?.invoke(track)?.let { return it }
             is TrackRef.Spotify, is TrackRef.SpotifyLocal -> {
                 if (chosen == null) {
                     localCopy?.invoke(track)?.let { return Stream(url = it) }
@@ -91,6 +92,7 @@ class StreamResolver(
         val videoId = when (ref) {
             is TrackRef.Local -> null // answered above
             is TrackRef.Ytm -> ref.videoId
+            is TrackRef.Yandex -> null // resolved by the Yandex audio source chain above
             // A Spotify track: the video asked for, else the same resolver the phone uses, with the
             // metadata registered above.
             is TrackRef.Spotify, is TrackRef.SpotifyLocal -> chosen ?: VIDEO_ID.find(backend.resolveYouTubeId(id))?.value
