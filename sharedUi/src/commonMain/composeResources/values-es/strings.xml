@@ -1033,6 +1033,11 @@
     <string name="ytm_home_refresh">Actualizar</string>
 
     <string name="home_mixes_title">Mezclas para ti</string>
+    <string name="home_mix_my">Mi mezcla</string>
+    <string name="home_mix_discoveries">Descubrimientos</string>
+    <string name="home_mix_favorites">Favoritos</string>
+    <string name="home_mix_new_releases">Novedades</string>
+    <string name="home_recommendations_title">Recomendado para ti</string>
     <string name="home_mix_filter_all">Todas</string>
     <string name="home_mix_filter_spotify">Spotify</string>
     <string name="home_mix_filter_ytm">YouTube Music</string>
