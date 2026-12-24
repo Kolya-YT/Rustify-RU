@@ -11,7 +11,8 @@ package com.varuna.rustify.dj
 class HeuristicDjProvider : DjProvider {
 
     override suspend fun plan(context: DjContext, request: String): DjPlan {
-        val req = request.trim().lowercase()
+        val originalRequest = request.trim()
+        val req = originalRequest.lowercase()
         val ru = context.language.startsWith("ru")
         val es = context.language.startsWith("es")
         fun l(ruText: String, esText: String, enText: String) = when { ru -> ruText; es -> esText; else -> enText }
@@ -21,14 +22,14 @@ class HeuristicDjProvider : DjProvider {
         val introParts = mutableListOf<String>()
 
         // 1) "más de X" / "more X" / "like X".
-        extractMoreOf(req)?.let { target ->
+        extractMoreOf(originalRequest)?.let { target ->
             seeds += DjSeed(DjSeed.Type.ARTIST, target)
             introParts += l("Добавляю больше музыки $target", "Poniendo más de $target", "Playing more $target")
         }
 
         // Russian requests commonly name an artist as "музыку группы X" or "песни группы X".
         // Searching the whole sentence as a track title produced unrelated matches.
-        extractRussianArtist(req)?.let { artist ->
+        extractRussianArtist(originalRequest)?.let { artist ->
             if (seeds.none { it.type == DjSeed.Type.ARTIST }) {
                 seeds += DjSeed(DjSeed.Type.ARTIST, artist)
                 introParts += l("Подбираю песни группы $artist", "Buscando música de $artist", "Finding music by $artist")
@@ -106,17 +107,17 @@ class HeuristicDjProvider : DjProvider {
             // Focus and workout are their own moods: folded into "chill" and "party" they got lo-fi beats
             // for studying and dance pop for the gym, which is close but not what was asked.
             req.containsAny("учеб", "концентр", "сосредоточ", "работ", "study", "estudiar", "focus", "concentr", "trabaj", "work mode") ->
-                Vibe("focus", l("Музыка для концентрации", "Algo para concentrarse", "Something to focus to"))
+                Vibe(if (ru) "музыка для концентрации" else "focus", l("Музыка для концентрации", "Algo para concentrarse", "Something to focus to"))
             req.containsAny("тренир", "спорт", "бег", "зал", "workout", "gym", "entren", "correr", "running") ->
-                Vibe("workout", l("Энергичная музыка для тренировки", "A tope para entrenar", "Workout mode"))
+                Vibe(if (ru) "энергичная музыка для тренировки" else "workout", l("Энергичная музыка для тренировки", "A tope para entrenar", "Workout mode"))
             req.containsAny("спокой", "расслаб", "отдых", "вечер", "tranquil", "chill", "relax", "calma", "suave") ->
-                Vibe("chill", l("Что-нибудь спокойное и расслабляющее", "Bajando el ritmo", "Slowing things down"))
+                Vibe(if (ru) "спокойная музыка" else "chill", l("Что-нибудь спокойное и расслабляющее", "Bajando el ritmo", "Slowing things down"))
             req.containsAny("энерг", "танц", "драйв", "вечерин", "дискотек", "energí", "energy", "fiesta", "party", "hype", "baila", "dance") ->
-                Vibe("party", l("Добавляю энергии и драйва", "Subiendo la energía", "Turning up the energy"))
+                Vibe(if (ru) "энергичная танцевальная музыка" else "party", l("Добавляю энергии и драйва", "Subiendo la energía", "Turning up the energy"))
             req.containsAny("груст", "меланхол", "печаль", "triste", "sad", "melanc", "llov", "rain") ->
-                Vibe("sad", l("Что-нибудь меланхоличное", "Poniendo algo más melancólico", "Going a bit more melancholic"))
+                Vibe(if (ru) "грустная меланхоличная музыка" else "sad", l("Что-нибудь меланхоличное", "Poniendo algo más melancólico", "Going a bit more melancholic"))
             req.containsAny("весёл", "весел", "радост", "позитив", "feliz", "happy", "alegr", "good vibes") ->
-                Vibe("happy", l("Позитивная музыка для хорошего настроения", "Poniendo buen rollo", "Bringing the good vibes"))
+                Vibe(if (ru) "весёлая позитивная музыка" else "happy", l("Позитивная музыка для хорошего настроения", "Poniendo buen rollo", "Bringing the good vibes"))
             else -> null
         }
     }
@@ -127,10 +128,11 @@ class HeuristicDjProvider : DjProvider {
      */
     private fun extractMoreOf(req: String): String? {
         val markers = listOf("больше песен ", "больше музыки ", "побольше ", "похожее на ", "в стиле ", "как у ", "más de ", "mas de ", "más como ", "mas como ", "more of ", "more like ", "more from ", "more ", "like ", "similar a ", "parecido a ")
+        val lowered = req.lowercase()
         for (m in markers) {
-            val i = req.indexOf(m)
+            val i = lowered.indexOf(m)
             if (i >= 0) {
-                val rest = req.substring(i + m.length).trim()
+                val rest = req.substring(i + m.length).trim().trimEnd('.', '!', '?', ',')
                 if (rest.isNotBlank() && rest.length in 2..60) return rest
             }
         }
@@ -139,8 +141,9 @@ class HeuristicDjProvider : DjProvider {
 
     private fun extractRussianArtist(req: String): String? {
         val markers = listOf("музыку группы ", "песни группы ", "треки группы ", "музыку исполнителя ", "песни исполнителя ", "треков группы ")
+        val lowered = req.lowercase()
         for (marker in markers) {
-            val at = req.indexOf(marker)
+            val at = lowered.indexOf(marker)
             if (at >= 0) {
                 val name = req.substring(at + marker.length).trim().trimEnd('.', '!', '?', ',')
                 if (name.length in 2..60) return name
