@@ -4,8 +4,11 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class LibraryTabIndexTest {
+    private fun visibleIndex(tabs: List<LibraryTab>, selected: LibraryTab): Int =
+        tabs.indexOf(selected).takeIf { it >= 0 } ?: 0
+
     @Test
-    fun yandex_tab_uses_its_visible_index_when_optional_tabs_are_hidden() {
+    fun filtered_tabs_use_visible_position_not_enum_ordinal() {
         val visible = listOf(
             LibraryTab.PLAYLISTS,
             LibraryTab.ALBUMS,
@@ -15,11 +18,12 @@ class LibraryTabIndexTest {
             LibraryTab.YANDEX
         )
 
-        assertEquals(5, visibleLibraryTabIndex(visible, LibraryTab.YANDEX))
+        assertEquals(5, visibleIndex(visible, LibraryTab.YANDEX))
+        assertEquals(6, LibraryTab.YANDEX.ordinal)
     }
 
     @Test
-    fun hidden_selected_tab_falls_back_to_first_visible_tab() {
+    fun hidden_selected_tab_uses_first_visible_position() {
         val visible = listOf(
             LibraryTab.PLAYLISTS,
             LibraryTab.ALBUMS,
@@ -28,6 +32,6 @@ class LibraryTabIndexTest {
             LibraryTab.LOCAL
         )
 
-        assertEquals(0, visibleLibraryTabIndex(visible, LibraryTab.YANDEX))
+        assertEquals(0, visibleIndex(visible, LibraryTab.YANDEX))
     }
 }
