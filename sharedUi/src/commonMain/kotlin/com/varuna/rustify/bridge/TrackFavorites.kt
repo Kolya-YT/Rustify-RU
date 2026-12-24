@@ -46,6 +46,7 @@ object TrackFavorites {
     fun isSaved(filesDir: AppFile, track: FullTrack?): Boolean =
         when (val ref = TrackRef.parse(track?.id)) {
             is TrackRef.Ytm -> ytm(filesDir).isFavorite(ref.videoId)
+            is TrackRef.Yandex -> false // Yandex likes are added by the Yandex library sync
             is TrackRef.Local -> SpotifyRepository.instance?.isLocalFavorite(ref.raw) == true
             is TrackRef.Spotify -> SpotifyRepository.instance?.isTrackLiked(ref.id) == true
             // A local file inside a Spotify playlist has no Spotify id, so there is nothing to like
@@ -67,6 +68,7 @@ object TrackFavorites {
     suspend fun toggle(filesDir: AppFile, track: FullTrack?): Boolean {
         if (track == null) return false
         return when (val ref = TrackRef.parse(track.id)) {
+            is TrackRef.Yandex -> false
             is TrackRef.Ytm -> {
                 val repo = ytm(filesDir)
                 withContext(Dispatchers.Main) {

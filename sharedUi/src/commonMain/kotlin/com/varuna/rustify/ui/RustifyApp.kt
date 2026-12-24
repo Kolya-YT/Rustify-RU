@@ -952,7 +952,6 @@ fun RustifyApp(
                         chat = chat,
                         onBack = { host.back() },
                         spotifyRepo = spotifyRepo,
-                        yandexRepo = yandexRepo,
                         nowPlaying = currentTrack,
                         queue = playerState.queue,
                         onPlayTracks = { tracks -> if (tracks.isNotEmpty()) audioPlayerService.loadPlaylist(tracks, 0) },
@@ -973,6 +972,7 @@ fun RustifyApp(
                     // song and queue of the moment it is asked, not of when the screen opened.
                     com.varuna.rustify.ui.screens.DjScreen(
                         spotifyRepo = spotifyRepo,
+                        yandexRepo = yandexRepo,
                         nowPlaying = currentTrack,
                         queue = playerState.queue,
                         onPlayTracks = { tracks -> if (tracks.isNotEmpty()) audioPlayerService.loadPlaylist(tracks, 0) },
