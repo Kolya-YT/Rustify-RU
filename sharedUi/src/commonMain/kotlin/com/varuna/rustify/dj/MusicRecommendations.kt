@@ -11,6 +11,8 @@ import com.varuna.rustify.metrics.ListeningTracker
 import com.varuna.rustify.metrics.PlayEvent
 import com.varuna.rustify.metrics.PlayStats
 import com.varuna.rustify.platform.currentTimeMillis
+import com.varuna.rustify.platform.IO
+import kotlinx.coroutines.Dispatchers
 import com.varuna.rustify.ui.AppFile
 import com.varuna.rustify.ui.AppPlatform
 import com.varuna.rustify.ui.child
@@ -278,7 +280,7 @@ class HomeRecommendationEngine(
             targetVisible += PAGE_SIZE
             candidates.values.asSequence()
                 .map { it.track }
-                 .filter { track -> availableProviders.any { "${it.id}|${RecommendationRanker.canonicalKey(track)}" !in expandedSeeds }
+                 .filter { track -> availableProviders.any { "${it.id}|${RecommendationRanker.canonicalKey(track)}" !in expandedSeeds } }
                 .distinctBy(RecommendationRanker::canonicalKey)
                 .take(MAX_SEEDS)
                 .toList()
@@ -324,13 +326,19 @@ class HomeRecommendationEngine(
 
                 val favorites = safely(PROVIDER_TIMEOUT_MS) { provider.liked() }.orEmpty()
                 if (favorites.isNotEmpty()) {
-                    mutex.withLock { favorites.forEach { liked.putIfAbsent(RecommendationRanker.canonicalKey(it), it) } }
+                    mutex.withLock { favorites.forEach { track ->
+                        val key = RecommendationRanker.canonicalKey(track)
+                        if (key !in liked) liked[key] = track
+                    } }
                     accept(favorites, fromFamiliarRadio = true, onUpdate = onUpdate)
                 }
 
                 val fresh = safely(PROVIDER_TIMEOUT_MS) { provider.newReleases() }.orEmpty()
                 if (fresh.isNotEmpty()) {
-                    mutex.withLock { fresh.forEach { releases.putIfAbsent(RecommendationRanker.canonicalKey(it), it) } }
+                    mutex.withLock { fresh.forEach { track ->
+                        val key = RecommendationRanker.canonicalKey(track)
+                        if (key !in releases) releases[key] = track
+                    } }
                     accept(fresh, fromFamiliarRadio = false, onUpdate = onUpdate)
                 }
 
@@ -414,21 +422,21 @@ class HomeRecommendationEngine(
 
     private fun snapshot(): RecommendationSnapshot = mutex.withLock { snapshotLocked() }
 
-    private suspend fun loadCache() = withContext(com.varuna.rustify.platform.IO) {
-        runCatching {
-            val raw = cacheFile.readTextOrNull() ?: return@withContext
-            val cache = com.varuna.rustify.bridge.RustifyJson.decodeFromString(RecommendationCache.serializer(), raw)
-            if (currentTimeMillis() - cache.savedAt > CACHE_TTL_MS) return@withContext
-            mutex.withLock {
-                visible.clear()
-                visible.addAll(cache.tracks.take(PAGE_SIZE))
-                recentlyShown.addAll(cache.recentlyShown.takeLast(MAX_RECENTLY_SHOWN))
-                recentlyShown.addAll(cache.tracks.map(RecommendationRanker::canonicalKey))
-            }
+    private suspend fun loadCache() = withContext(Dispatchers.IO) {
+        val raw = runCatching { cacheFile.readTextOrNull() }.getOrNull() ?: return@withContext
+        val cache = runCatching {
+            com.varuna.rustify.bridge.RustifyJson.decodeFromString(RecommendationCache.serializer(), raw)
+        }.getOrNull() ?: return@withContext
+        if (currentTimeMillis() - cache.savedAt > CACHE_TTL_MS) return@withContext
+        mutex.withLock {
+            visible.clear()
+            visible.addAll(cache.tracks.take(PAGE_SIZE))
+            recentlyShown.addAll(cache.recentlyShown.takeLast(MAX_RECENTLY_SHOWN))
+            recentlyShown.addAll(cache.tracks.map(RecommendationRanker::canonicalKey))
         }
     }
 
-    private suspend fun persistCache() = withContext(com.varuna.rustify.platform.IO) {
+    private suspend fun persistCache() = withContext(Dispatchers.IO) {
         cacheMutex.withLock {
             val cache = mutex.withLock {
                 RecommendationCache(
