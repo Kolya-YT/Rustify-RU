@@ -1,8 +1,8 @@
 package com.varuna.rustify.update
 
-import kotlin.test.Test
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
+import org.junit.Test
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 
 class AppUpdateVersionTest {
     @Test
