@@ -420,7 +420,7 @@ class HomeRecommendationEngine(
         return RecommendationSnapshot(visible.toList(), mixes, hasMore, loading)
     }
 
-    private fun snapshot(): RecommendationSnapshot = mutex.withLock { snapshotLocked() }
+    private suspend fun snapshot(): RecommendationSnapshot = mutex.withLock { snapshotLocked() }
 
     private suspend fun loadCache() = withContext(Dispatchers.IO) {
         val raw = runCatching { cacheFile.readTextOrNull() }.getOrNull() ?: return@withContext
