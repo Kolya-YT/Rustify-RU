@@ -149,6 +149,8 @@ fun SettingsScreen(shell: AppShell, host: ShellHost) {
                 if (com.varuna.rustify.ui.LocalAppPlatform.current.kind != com.varuna.rustify.ui.AppPlatform.Kind.WEB) {
                     Spacer(modifier = Modifier.height(16.dp))
                     YtmAccountSection(shell, host.ytmRepo)
+                    Spacer(modifier = Modifier.height(16.dp))
+                    YandexAccountSection()
                 }
                 // The web interface is the server; everywhere else can hand it this app's session.
                 if (com.varuna.rustify.ui.LocalAppPlatform.current.kind != com.varuna.rustify.ui.AppPlatform.Kind.WEB) {

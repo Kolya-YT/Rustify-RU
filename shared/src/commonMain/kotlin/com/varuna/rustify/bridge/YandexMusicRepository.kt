@@ -1,0 +1,5 @@
+package com.varuna.rustify.bridge
+class YandexMusicRepository {
+ suspend fun search(query:String):List<YandexTrack> = if(query.isBlank()) emptyList() else CoreRequests.ymSearch(query.trim()).tracks
+ suspend fun track(id:String):YandexTrack = CoreRequests.ymTrack(id)
+}

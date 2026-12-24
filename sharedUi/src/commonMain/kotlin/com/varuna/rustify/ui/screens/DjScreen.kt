@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.sp
 import com.varuna.rustify.bridge.FullTrack
 import com.varuna.rustify.bridge.SpotifyRepository
 import com.varuna.rustify.bridge.YtMusicRepository
+import com.varuna.rustify.bridge.YandexMusicRepository
 import com.varuna.rustify.dj.DjAutoController
 import com.varuna.rustify.dj.DjEngine
 import com.varuna.rustify.dj.DjMode
@@ -81,6 +82,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun DjScreen(
     spotifyRepo: SpotifyRepository,
+    yandexRepo: YandexMusicRepository,
     nowPlaying: FullTrack?,
     queue: List<FullTrack>,
     onPlayTracks: (List<FullTrack>) -> Unit,
@@ -135,7 +137,7 @@ fun DjScreen(
             runCatching {
                 val engine = DjEngine(
                     platform, spotifyRepo, { services.localDjProvider() },
-                    ytmRepo = ytmRepo, musicCatalog = musicCatalog
+                    ytmRepo = ytmRepo, yandexRepo = yandexRepo, musicCatalog = musicCatalog
                 )
                 engine.run(request = requestText, nowPlaying = nowPlaying, queue = queue)
             }.onSuccess { res ->
@@ -309,6 +311,15 @@ fun DjScreen(
                                 contentColor = if (musicCatalog == "ytm") green else Color.LightGray
                             )
                         ) { Text("YouTube Music") }
+                        OutlinedButton(
+                            onClick = {
+                                musicCatalog = "yandex"
+                                DjSettings.setMusicCatalog(platform, musicCatalog)
+                            },
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                contentColor = if (musicCatalog == "yandex") green else Color.LightGray
+                            )
+                        ) { Text("Яндекс") }
                     }
                     OutlinedTextField(
                         value = request,

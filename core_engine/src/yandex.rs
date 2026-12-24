@@ -3,7 +3,7 @@
 // Yandex Music's undocumented web API. Credentials stay in the app's settings store,
 // are sent only to api.music.yandex.net, and are never forwarded to the audio CDN.
 
-use crate::env::{Env, EnvError, HttpRequest};
+use crate::env::{Env, EnvError, HttpRequest, Method};
 use crate::errors::{Classify, ErrorKind};
 use base64::Engine as _;
 use hmac::{Hmac, Mac};
@@ -145,7 +145,7 @@ fn map_track(value: &Value) -> Option<YandexTrack> {
 
 async fn get<E: Env>(path_and_query: &str, access_token: &str) -> Result<Value, YandexError> {
     let response = E::fetch(
-        HttpRequest::get(format!("{API}{path_and_query}"))
+        HttpRequest::new(Method::Get, format!("{API}{path_and_query}"))
             .header("Authorization", format!("OAuth {access_token}"))
             .header("X-Yandex-Music-Client", CLIENT)
             .header("Accept", "application/json")

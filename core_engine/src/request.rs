@@ -147,7 +147,7 @@ mod tests {
     fn a_missing_argument_says_which_and_never_panics() {
         for method in METHODS {
             // The ones that would touch the network or the disk need arguments first, or a session.
-            if matches!(*method, "devicesLeave" | "devicesPoll" | "ytmSignOut") {
+            if matches!(*method, "devicesLeave" | "devicesPoll" | "ytmSignOut" | "ymSignOut") {
                 continue;
             }
             let answer: Value = serde_json::from_str(&answer(method, &json!({})).unwrap()).unwrap();

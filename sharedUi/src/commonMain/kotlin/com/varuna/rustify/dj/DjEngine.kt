@@ -3,6 +3,7 @@ package com.varuna.rustify.dj
 import com.varuna.rustify.bridge.FullTrack
 import com.varuna.rustify.bridge.SpotifyRepository
 import com.varuna.rustify.bridge.YtMusicRepository
+import com.varuna.rustify.bridge.YandexMusicRepository
 import com.varuna.rustify.ui.AppPlatform
 
 /**
@@ -24,6 +25,7 @@ class DjEngine(
     private val repo: SpotifyRepository,
     private val localProvider: () -> DjProvider,
     private val ytmRepo: YtMusicRepository? = null,
+    private val yandexRepo: YandexMusicRepository? = null,
     private val musicCatalog: String = "spotify"
 ) {
     data class Result(val intro: String, val tracks: List<FullTrack>)
@@ -46,6 +48,8 @@ class DjEngine(
             plan.tracks
         } else if (musicCatalog == "ytm" && ytmRepo != null) {
             resolveYtmSeeds(plan.seeds, targetCount)
+        } else if (musicCatalog == "yandex" && yandexRepo != null) {
+            resolveYandexSeeds(plan.seeds, targetCount)
         } else {
             resolveSeeds(plan.seeds, nowPlaying, targetCount)
         }
@@ -86,6 +90,20 @@ class DjEngine(
             catalog.allFavorites.asReversed().forEach { track ->
                 val full = track.toFullTrack()
                 full.id?.let { id -> if (!found.containsKey(id)) found[id] = full }
+            }
+        }
+        return found.values.toList()
+    }
+
+    private suspend fun resolveYandexSeeds(seeds: List<DjSeed>, targetCount: Int): List<FullTrack> {
+        val catalog = yandexRepo ?: return emptyList()
+        val queries = seeds.map { it.value }.distinct().filter { it.isNotBlank() }
+        val found = LinkedHashMap<String, FullTrack>()
+        for (query in queries) {
+            if (found.size >= targetCount * 2) break
+            catalog.search(query).forEach { track ->
+                val full = track.toFullTrack()
+                full.id?.let { id -> if (id !in found) found[id] = full }
             }
         }
         return found.values.toList()

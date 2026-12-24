@@ -31,7 +31,7 @@ fun GlobalDjVoiceController(
     val language = DjSettings.voiceLanguage(platform)
     val voiceEnabled = enabled && DjSettings.voiceControlEnabled(platform)
 
-    LaunchedEffect(listener, voiceEnabled, language, spotifyRepo, ytmRepo) {
+    LaunchedEffect(listener, voiceEnabled, language, spotifyRepo, ytmRepo, yandexRepo) {
         if (!voiceEnabled || !listener.isAvailable()) return@LaunchedEffect
         while (isActive) {
             val phrase = suspendCancellableCoroutine<String?> { continuation ->

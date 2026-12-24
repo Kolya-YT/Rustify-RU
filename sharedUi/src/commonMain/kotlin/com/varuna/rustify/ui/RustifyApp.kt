@@ -74,6 +74,8 @@ import com.varuna.rustify.bridge.SpotifyImage
 import com.varuna.rustify.bridge.SpotifyRepository
 import com.varuna.rustify.bridge.TrackFavorites
 import com.varuna.rustify.bridge.YtMusicRepository
+import com.varuna.rustify.bridge.YandexMusicRepository
+import com.varuna.rustify.bridge.YandexAccountSession
 import com.varuna.rustify.bridge.effectiveCoverUrl
 import com.varuna.rustify.ui.components.SpotifyLikeButton
 import com.varuna.rustify.ui.screens.AlbumScreen
@@ -120,6 +122,7 @@ fun RustifyApp(
     // Single shared YTM repository so favorites/playlists stay consistent across the library tab
     // and all first-class YTM screens.
     val ytmRepo = remember { YtMusicRepository(platform.filesDir) }
+    val yandexRepo = remember { YandexMusicRepository() }
     val saveableStateHolder = rememberSaveableStateHolder()
 
     val audioPlayerService = com.varuna.rustify.player.LocalPlayer.current
@@ -158,6 +161,7 @@ fun RustifyApp(
     var listenAgain by remember { mutableStateOf(com.varuna.rustify.bridge.ListenAgain()) }
     LaunchedEffect(Unit) { com.varuna.rustify.bridge.SmartDownloads.start(platform, ytmRepo) }
     LaunchedEffect(Unit) { com.varuna.rustify.bridge.YtmAccountSession.start(platform) }
+    LaunchedEffect(Unit) { YandexAccountSession.start(platform) }
     com.varuna.rustify.ui.screens.MyDevicesPresence(spotifyRepo, ytmRepo)
     /** The row being resumed, if any — it refetches the context, which is not instant. */
     var resumingSessionId by remember { mutableStateOf<String?>(null) }
@@ -322,7 +326,8 @@ fun RustifyApp(
     com.varuna.rustify.dj.GlobalDjVoiceController(
         enabled = currentScreen != Screen.Dj,
         spotifyRepo = spotifyRepo,
-        ytmRepo = ytmRepo
+        ytmRepo = ytmRepo,
+        yandexRepo = yandexRepo
     )
     val bottomNavScreens = listOf(Screen.Home, Screen.Search, Screen.Library)
     val isBottomNavScreen = bottomNavScreens.contains(currentScreen)
@@ -705,6 +710,7 @@ fun RustifyApp(
                             onGoToRadio = { id, name -> navigationStack.add(Screen.RadioDetail(id, name)) },
                             onOpenSettings = { navigationStack.add(Screen.Settings) },
                             ytmRepo = ytmRepo,
+                            yandexRepo = yandexRepo,
                             onYtmOpenSearch = { navigationStack.add(Screen.YtmSearch) },
                             onYtmOpenAlbum = { id, title -> navigationStack.add(Screen.YtmAlbumDetail(id, title)) },
                             onYtmOpenArtist = { id, name -> navigationStack.add(Screen.YtmArtistDetail(id, name)) },
@@ -946,6 +952,7 @@ fun RustifyApp(
                         chat = chat,
                         onBack = { host.back() },
                         spotifyRepo = spotifyRepo,
+                        yandexRepo = yandexRepo,
                         nowPlaying = currentTrack,
                         queue = playerState.queue,
                         onPlayTracks = { tracks -> if (tracks.isNotEmpty()) audioPlayerService.loadPlaylist(tracks, 0) },

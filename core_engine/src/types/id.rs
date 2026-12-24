@@ -31,6 +31,8 @@ pub enum TrackId {
     Spotify(String),
     /// YouTube Music, stored as `ytm:{videoId}`.
     Ytm(String),
+    /// Yandex Music, stored as `ym:{trackId}`.
+    Yandex(String),
     /// A file on the device, stored as `local:{uri}` where the URI is a `content://` or `file://`
     /// URI. **The URI itself contains colons**, which is why this is never parsed by splitting.
     Local(String),
@@ -98,6 +100,7 @@ impl TrackId {
         match self {
             TrackId::Spotify(_) => "spotify",
             TrackId::Ytm(_) => "ytm",
+            TrackId::Yandex(_) => "yandex",
             TrackId::Local(_) => "local",
             TrackId::SpotifyLocal(_) => "spotify-local",
         }
@@ -109,6 +112,7 @@ impl fmt::Display for TrackId {
         match self {
             TrackId::Spotify(id) => write!(f, "{id}"),
             TrackId::Ytm(video_id) => write!(f, "ytm:{video_id}"),
+            TrackId::Yandex(track_id) => write!(f, "ym:{track_id}"),
             TrackId::Local(uri) => write!(f, "local:{uri}"),
             // Already a full URI; re-prefixing it would corrupt it.
             TrackId::SpotifyLocal(uri) => write!(f, "{uri}"),
@@ -130,6 +134,9 @@ impl FromStr for TrackId {
         }
         if let Some(video_id) = raw.strip_prefix(YTM_PREFIX) {
             return non_empty(video_id, YTM_PREFIX).map(|v| TrackId::Ytm(v.to_owned()));
+        }
+        if let Some(track_id) = raw.strip_prefix(YANDEX_PREFIX) {
+            return non_empty(track_id, YANDEX_PREFIX).map(|v| TrackId::Yandex(v.to_owned()));
         }
         // `strip_prefix` and nothing else: a `content://` URI is full of colons, and splitting is
         // precisely what broke v2.11.3.
@@ -201,6 +208,7 @@ impl FromStr for PlaylistId {
 }
 
 const YTM_PREFIX: &str = "ytm:";
+const YANDEX_PREFIX: &str = "ym:";
 const LOCAL_PREFIX: &str = "local:";
 const SPOTIFY_LOCAL_PREFIX: &str = "spotify:local:";
 const LOCAL_PLAYLIST_PREFIX: &str = "localpl:";
@@ -227,6 +235,7 @@ mod tests {
         for raw in [
             "4uLU6hMCjMI75M1A2tKUQC",
             "ytm:dQw4w9WgXcQ",
+            "ym:123456",
             "local:content://media/external/audio/media/1234",
             "local:file:///storage/emulated/0/Music/a.mp3",
             "spotify:local:Nick+Cave:The+Boatman%27s+Call:Into+My+Arms:249",
@@ -273,6 +282,14 @@ mod tests {
     }
 
     #[test]
+    fn yandex_ids_never_become_spotify_ids() {
+        let id = parse("ym:123456");
+        assert_eq!(id.spotify(), None);
+        assert_eq!(id.kind(), "yandex");
+        assert_eq!(id.to_string(), "ym:123456");
+    }
+
+    #[test]
     fn a_bare_id_is_a_spotify_track() {
         let id = parse("4uLU6hMCjMI75M1A2tKUQC");
         assert_eq!(id.spotify(), Some("4uLU6hMCjMI75M1A2tKUQC"));
@@ -287,6 +304,10 @@ mod tests {
         assert_eq!(
             "ytm:".parse::<TrackId>(),
             Err(IdError::EmptyPayload("ytm:"))
+        );
+        assert_eq!(
+            "ym:".parse::<TrackId>(),
+            Err(IdError::EmptyPayload("ym:"))
         );
         assert_eq!(
             "local:".parse::<TrackId>(),

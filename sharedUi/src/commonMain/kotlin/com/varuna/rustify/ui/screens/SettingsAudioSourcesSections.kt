@@ -176,6 +176,7 @@ private fun sourceName(id: String): StringResource = when {
     id == InvidiousAudioSource.ID -> Res.string.backend_invidious
     id == DeezerAudioSource.ID -> Res.string.backend_deezer
     id == SubsonicAudioSource.ID -> Res.string.backend_subsonic
+    id == com.varuna.rustify.audio.YandexAudioSource.ID -> Res.string.backend_yandex
     AddonAudioSource.addonIdOf(id) != null -> Res.string.backend_addon
     else -> Res.string.backend_ytdlp
 }

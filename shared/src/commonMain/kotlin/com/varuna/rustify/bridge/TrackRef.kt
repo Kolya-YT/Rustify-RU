@@ -39,6 +39,10 @@ sealed interface TrackRef {
         override val raw: String get() = TrackRef.PREFIX_YTM + videoId
     }
 
+    data class Yandex(val trackId: String) : TrackRef {
+        override val raw: String get() = TrackRef.PREFIX_YANDEX + trackId
+    }
+
     /**
      * A file on this device, stored as `local:{uri}`. The URI is a `content://` or `file://` URI and
      * **contains colons of its own**, which is why parsing only ever strips the prefix.
@@ -58,6 +62,7 @@ sealed interface TrackRef {
 
     /** The YouTube video id, if this is one. Replaces the loose `youtubeIdOf()` helpers. */
     val youtubeVideoId: String? get() = (this as? Ytm)?.videoId
+    val yandexTrackId: String? get() = (this as? Yandex)?.trackId
 
     /** The Spotify track id, if there is one. Null for [SpotifyLocal] — deliberately. */
     val spotifyId: String? get() = (this as? Spotify)?.id
@@ -73,12 +78,14 @@ sealed interface TrackRef {
         get() = when (this) {
             is Spotify -> "spotify"
             is Ytm -> "ytm"
+            is Yandex -> "yandex"
             is Local -> "local"
             is SpotifyLocal -> "spotify-local"
         }
 
     companion object {
         const val PREFIX_YTM = "ytm:"
+        const val PREFIX_YANDEX = "ym:"
         const val PREFIX_LOCAL = "local:"
         const val PREFIX_SPOTIFY_LOCAL = "spotify:local:"
 
@@ -93,12 +100,13 @@ sealed interface TrackRef {
             null -> null
             Kind.SPOTIFY_LOCAL -> SpotifyLocal(raw!!)
             Kind.YTM -> Ytm(raw!!.substring(PREFIX_YTM.length))
+            Kind.YANDEX -> Yandex(raw!!.substring(PREFIX_YANDEX.length))
             Kind.LOCAL -> Local(raw!!.substring(PREFIX_LOCAL.length))
             Kind.SPOTIFY -> Spotify(raw!!)
         }
 
         /** What [kindOf] answers. Internal: the public surface is [parse] and the predicates. */
-        private enum class Kind { SPOTIFY, YTM, LOCAL, SPOTIFY_LOCAL }
+        private enum class Kind { SPOTIFY, YTM, YANDEX, LOCAL, SPOTIFY_LOCAL }
 
         /**
          * **The one place that knows the prefixes.** Both [parse] and every predicate go through it.
@@ -117,6 +125,9 @@ sealed interface TrackRef {
             if (raw.startsWith(PREFIX_SPOTIFY_LOCAL)) return Kind.SPOTIFY_LOCAL
             if (raw.startsWith(PREFIX_YTM)) {
                 return if (hasPayload(raw, PREFIX_YTM.length)) Kind.YTM else null
+            }
+            if (raw.startsWith(PREFIX_YANDEX)) {
+                return if (hasPayload(raw, PREFIX_YANDEX.length)) Kind.YANDEX else null
             }
             // A prefix check and a substring, never a split: splitting is what broke v2.11.3, and a
             // `content://` URI is full of colons.
@@ -156,12 +167,16 @@ sealed interface TrackRef {
         // Allocation-free: they ask [kindOf], they do not build a TrackRef.
         fun isSpotify(raw: String?): Boolean = kindOf(raw) == Kind.SPOTIFY
         fun isYtm(raw: String?): Boolean = kindOf(raw) == Kind.YTM
+        fun isYandex(raw: String?): Boolean = kindOf(raw) == Kind.YANDEX
         fun isLocal(raw: String?): Boolean = kindOf(raw) == Kind.LOCAL
         fun isSpotifyLocal(raw: String?): Boolean = kindOf(raw) == Kind.SPOTIFY_LOCAL
 
         /** The YouTube video id of `raw`, or null if it is not a YouTube Music track. */
         fun youtubeVideoIdOf(raw: String?): String? =
             if (kindOf(raw) == Kind.YTM) raw!!.substring(PREFIX_YTM.length) else null
+
+        fun yandexTrackIdOf(raw: String?): String? =
+            if (kindOf(raw) == Kind.YANDEX) raw!!.substring(PREFIX_YANDEX.length) else null
 
         /** The device URI of `raw`, or null if the audio is not a file on this device. */
         fun localUriOf(raw: String?): String? =

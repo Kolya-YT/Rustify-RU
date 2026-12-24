@@ -79,6 +79,7 @@ object AudioBackendSettings {
         AudioSourceRegistry.YTDLP_ID -> 1
         InvidiousAudioSource.ID -> 8
         DeezerAudioSource.ID -> 9
+        YandexAudioSource.ID -> 2
         else -> 2
     }
 

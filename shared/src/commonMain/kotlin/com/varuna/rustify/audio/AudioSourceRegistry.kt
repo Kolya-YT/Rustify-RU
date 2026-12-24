@@ -67,7 +67,8 @@ object AudioSourceRegistry {
                 ytDlp,
                 InvidiousAudioSource(env),
                 DeezerAudioSource(env),
-                SubsonicAudioSource(env)
+                SubsonicAudioSource(env),
+                YandexAudioSource(env)
             )
             providers = built
             knownIds = built.map { it.capabilities.id }
