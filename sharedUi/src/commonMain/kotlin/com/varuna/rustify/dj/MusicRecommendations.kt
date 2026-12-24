@@ -11,7 +11,7 @@ import com.varuna.rustify.metrics.ListeningTracker
 import com.varuna.rustify.metrics.PlayEvent
 import com.varuna.rustify.metrics.PlayStats
 import com.varuna.rustify.platform.currentTimeMillis
-import kotlinx.coroutines.Dispatchers
+import com.varuna.rustify.platform.IO
 import com.varuna.rustify.ui.AppFile
 import com.varuna.rustify.ui.AppPlatform
 import com.varuna.rustify.ui.child
@@ -420,7 +420,7 @@ class HomeRecommendationEngine(
 
     private suspend fun snapshot(): RecommendationSnapshot = mutex.withLock { snapshotLocked() }
 
-    private suspend fun loadCache() = withContext(Dispatchers.IO) {
+    private suspend fun loadCache() = withContext(IO) {
         val raw = runCatching { cacheFile.readTextOrNull() }.getOrNull() ?: return@withContext
         val cache = runCatching {
             com.varuna.rustify.bridge.RustifyJson.decodeFromString(RecommendationCache.serializer(), raw)
@@ -434,7 +434,7 @@ class HomeRecommendationEngine(
         }
     }
 
-    private suspend fun persistCache() = withContext(Dispatchers.IO) {
+    private suspend fun persistCache() = withContext(IO) {
         cacheMutex.withLock {
             val cache = mutex.withLock {
                 RecommendationCache(
