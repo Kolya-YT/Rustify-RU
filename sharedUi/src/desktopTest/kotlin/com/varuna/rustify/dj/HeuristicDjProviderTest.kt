@@ -20,7 +20,7 @@ class HeuristicDjProviderTest {
     @Test
     fun aMoodAnArtistAndNothingAreWhatTheyWere() = runBlocking {
         assertEquals(listOf(DjSeed(DjSeed.Type.MOOD, "chill")), seeds("something chill"))
-        assertEquals(listOf(DjSeed(DjSeed.Type.ARTIST, "radiohead")), seeds("more like Radiohead"))
+        assertEquals(listOf(DjSeed(DjSeed.Type.ARTIST, "Radiohead")), seeds("more like Radiohead"))
         assertEquals(listOf(DjSeed(DjSeed.Type.TRACK, playing.nowPlaying!!)), seeds(""))
     }
     @Test
