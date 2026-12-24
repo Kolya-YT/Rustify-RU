@@ -300,6 +300,7 @@ class HomeRecommendationEngine(
                 }
             }
         }
+        }
         val final = mutex.withLock {
             loading = false
             fillVisibleLocked()
