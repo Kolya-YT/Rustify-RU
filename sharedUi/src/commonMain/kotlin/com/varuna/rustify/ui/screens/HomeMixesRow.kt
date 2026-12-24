@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.varuna.rustify.dj.HomeMix
+import com.varuna.rustify.ui.theme.liquidGlass
 import com.varuna.rustify.ui.resources.Res
 import com.varuna.rustify.ui.resources.home_mix_description
 import com.varuna.rustify.ui.resources.home_mix_filter_all
@@ -122,9 +123,9 @@ private fun HomeMixCard(mix: HomeMix, onClick: () -> Unit) {
     val cover = mix.tracks.firstOrNull()?.album?.images?.firstOrNull()?.url
     Card(
         onClick = onClick,
-        modifier = Modifier.width(190.dp),
+        modifier = Modifier.width(190.dp).liquidGlass(RoundedCornerShape(14.dp)),
         shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF242424))
+        colors = CardDefaults.cardColors(containerColor = Color.Transparent)
     ) {
         Column(Modifier.padding(10.dp)) {
             AsyncImage(
