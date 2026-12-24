@@ -21,6 +21,22 @@ import kotlinx.coroutines.CancellationException
  * [localProvider] is the platform's "local" mode (`AppServices.localDjProvider`: Gemini Nano on
  * Android).
  */
+internal fun normaliseDjSearchName(value: String): String =
+    value.trim().lowercase().replace('ё', 'е').filter { it.isLetterOrDigit() }
+
+internal fun djArtistNameMatches(candidate: String, requested: String): Boolean {
+    val left = normaliseDjSearchName(candidate)
+    val right = normaliseDjSearchName(requested)
+    return left.isNotBlank() && left == right
+}
+
+internal fun djTrackTitleMatches(title: String, requested: String): Boolean {
+    val query = requested.substringAfterLast(" - ", requested).let(::normaliseDjSearchName)
+    val candidate = normaliseDjSearchName(title)
+    return query.isNotBlank() && candidate.isNotBlank() &&
+        (candidate == query || candidate.contains(query))
+}
+
 class DjEngine(
     private val platform: AppPlatform,
     private val repo: SpotifyRepository,
@@ -77,9 +93,9 @@ class DjEngine(
             val matches = runCatching { catalog.search(seed.value).tracks }.getOrDefault(emptyList())
             val relevant = when (seed.type) {
                 DjSeed.Type.ARTIST -> matches.filter { track ->
-                    track.artists.any { sameSearchName(it.name, seed.value) }
+                    track.artists.any { djArtistNameMatches(it.name, seed.value) }
                 }
-                DjSeed.Type.TRACK -> matches.filter { track -> matchesTrackTitle(track.title, seed.value) }
+                DjSeed.Type.TRACK -> matches.filter { track -> djTrackTitleMatches(track.title, seed.value) }
                 DjSeed.Type.MOOD -> matches
                 DjSeed.Type.QUERY -> {
                     val artistTracks = matches.filter { track -> track.artists.any { sameSearchName(it.name, seed.value) } }
@@ -281,22 +297,6 @@ class DjEngine(
         }
 
         return pool.values.toList()
-    }
-
-    private fun normaliseSearchName(value: String): String =
-        value.trim().lowercase().replace('ё', 'е').filter { it.isLetterOrDigit() }
-
-    private fun sameSearchName(candidate: String, requested: String): Boolean {
-        val left = normaliseSearchName(candidate)
-        val right = normaliseSearchName(requested)
-        return left.isNotBlank() && left == right
-    }
-
-    private fun matchesTrackTitle(title: String, requested: String): Boolean {
-        val query = requested.substringAfterLast(" - ", requested).let(::normaliseSearchName)
-        val candidate = normaliseSearchName(title)
-        return query.isNotBlank() && candidate.isNotBlank() &&
-            (candidate == query || candidate.contains(query))
     }
 
     /**
