@@ -19,6 +19,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -57,7 +58,10 @@ fun HomeMixesRow(
         if (mixes.any { it.source == "ytm" }) add("ytm" to Res.string.home_mix_filter_ytm)
         if (mixes.any { it.source == "yandex" }) add("yandex" to Res.string.home_mix_filter_yandex)
     }
-    if (selectedSource != "all" && options.none { it.first == selectedSource }) onSourceChange("all")
+    val availableSources = options.map { it.first }
+    LaunchedEffect(selectedSource, availableSources) {
+        if (selectedSource != "all" && selectedSource !in availableSources) onSourceChange("all")
+    }
     val visible = if (selectedSource == "all") mixes else mixes.filter { it.source == selectedSource }
 
     Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
