@@ -54,7 +54,6 @@ object DjSettings {
 
     // ── Voice (spoken DJ) ─────────────────────────────────────────────────────────────
     const val KEY_VOICE_ENABLED = "dj_voice_enabled"
-    const val KEY_VOICE_CONTROL_ENABLED = "dj_voice_control_enabled"       // the DJ speaks the intros/transitions
     const val KEY_VOICE_LANG = "dj_voice_lang"             // voice language, independent of the app's ("" = app language)
     const val KEY_VOICE_NATIVE_NAME = "dj_voice_native_name" // specific native voice (TextToSpeech.Voice.name); "" = language default
     const val KEY_VOICE_CLOUD_URL = "dj_voice_cloud_url"   // OpenAI-compatible TTS endpoint (/audio/speech) for the "openai" engine; "" = unset
@@ -106,10 +105,6 @@ object DjSettings {
 
     fun voiceEnabled(platform: AppPlatform): Boolean =
         platform.prefs(PREFS).getBoolean(KEY_VOICE_ENABLED, true)
-
-    /** Hands-free microphone recognition while the DJ screen is open. */
-    fun voiceControlEnabled(platform: AppPlatform): Boolean =
-        platform.prefs(PREFS).getBoolean(KEY_VOICE_CONTROL_ENABLED, true)
 
     /** Voice language code (e.g. "es", "en"); blank ⇒ use the app / system language. */
     fun voiceLanguage(platform: AppPlatform): String =
