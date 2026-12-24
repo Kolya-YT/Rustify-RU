@@ -127,4 +127,5 @@ object CoreRequests {
     suspend fun ymTrack(id: String): YandexTrack = decodeCheckedWire(ask("ymTrack") { put("id", id) })
     suspend fun ymStream(id: String): YandexStream = decodeCheckedWire(ask("ymStream") { put("id", id) })
     suspend fun ymLike(trackId: String, liked: Boolean) = done("ymLike") { put("trackId", trackId); put("liked", liked) }
+    suspend fun ymLikedTracks(): List<String> = decodeCheckedWire(ask("ymLikedTracks"))
 }
