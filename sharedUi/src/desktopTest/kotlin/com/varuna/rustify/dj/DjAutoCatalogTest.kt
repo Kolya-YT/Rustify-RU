@@ -11,6 +11,13 @@ class DjAutoCatalogTest {
     }
 
     @Test
+    fun everyCatalogueIsTriedWithThePreferredOneFirst() {
+        assertEquals(listOf("ytm", "spotify", "yandex"), djCatalogSearchOrder("ytm"))
+        assertEquals(listOf("yandex", "spotify", "ytm"), djCatalogSearchOrder("yandex"))
+        assertEquals(listOf("spotify", "ytm", "yandex"), djCatalogSearchOrder("spotify"))
+    }
+
+    @Test
     fun spotifyKeepsItsEditorialPlaylistQuery() {
         assertEquals("chill", djCatalogMoodQuery("ru-RU", "spotify", "chill", "спокойная музыка"))
     }
