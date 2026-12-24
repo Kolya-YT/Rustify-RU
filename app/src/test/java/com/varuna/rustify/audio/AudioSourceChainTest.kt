@@ -96,6 +96,18 @@ class AudioSourceChainTest {
     }
 
     @Test
+    fun `a rate limited provider hands over to the next provider`() = runBlocking {
+        val limited = object : Fake("limited", delayMs = 10, answer = null, fails = true) {
+        }
+        val fallback = Fake("fallback", delayMs = 10, answer = "fallback-url")
+        val (id, info) = AudioSourceChain(listOf(limited, fallback), hedgeAfterMs = 5_000)
+            .resolveStreamUrl(track).getOrThrow()
+        assertEquals("fallback", id)
+        assertEquals("fallback-url", info.uri)
+        assertEquals(1, fallback.asked)
+    }
+
+    @Test
     fun `everyone failing names everyone`() = runBlocking {
         val a = Fake("a", delayMs = 10, answer = null, fails = true)
         val b = Fake("b", delayMs = 10, answer = null, fails = true)
