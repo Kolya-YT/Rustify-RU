@@ -102,6 +102,7 @@ import com.varuna.rustify.util.bouncingMarquee
 import kotlinx.coroutines.launch
 import com.varuna.rustify.Screen
 import com.varuna.rustify.bridge.toFullTrack
+import com.varuna.rustify.dj.HomeMixesRepository
 import com.varuna.rustify.homeError
 import com.varuna.rustify.navigateDeepLink
 import com.varuna.rustify.resumeListening
@@ -153,6 +154,9 @@ fun RustifyApp(
     var sessionExpired by remember { mutableStateOf(false) }
     var showWebView by remember { mutableStateOf(false) }
     var browseSections by remember { mutableStateOf<List<BrowseSection>?>(null) }
+    var recommendationMixes by remember { mutableStateOf<List<com.varuna.rustify.dj.HomeMix>>(emptyList()) }
+    var recommendationsLoading by remember { mutableStateOf(false) }
+    var recommendationRefresh by remember { mutableStateOf(0) }
     // What you were in the middle of. Refreshed whenever Home becomes visible, because it changes
     // while you are elsewhere in the app — playing something is what updates it.
     var continueListening by remember {
@@ -514,6 +518,22 @@ fun RustifyApp(
                         LaunchedEffect(currentScreen) {
                             continueListening = com.varuna.rustify.bridge.ContinueListening.list()
                         }
+                        LaunchedEffect(currentScreen, isLoggedIn, YandexAccountSession.isConnected, recommendationRefresh) {
+                            recommendationsLoading = true
+                            try {
+                                recommendationMixes = HomeMixesRepository.load(
+                                    platform = platform,
+                                    spotify = spotifyRepo,
+                                    ytm = ytmRepo,
+                                    yandex = yandexRepo,
+                                    spotifyConnected = isLoggedIn,
+                                    nowPlaying = currentTrack,
+                                    queue = playerState.queue
+                                )
+                            } finally {
+                                recommendationsLoading = false
+                            }
+                        }
                         LaunchedEffect(currentScreen) {
                             runCatching {
                                 com.varuna.rustify.metrics.ListeningTracker.migrateLegacyFile(platform)
@@ -540,6 +560,7 @@ fun RustifyApp(
                             sessionExpired = sessionExpired,
                             onSignIn = { showWebView = true },
                             onRetry = {
+                                recommendationRefresh++
                                 if (!isLoggedIn) {
                                     coroutineScope.launch { publicSections = com.varuna.rustify.bridge.PublicHome.sections(platform, spotifyRepo, refresh = true) }
                                     return@HomeScreen
@@ -588,6 +609,9 @@ fun RustifyApp(
                                 navigationStack.add(Screen.WebPlayer)
                             },
                             again = listenAgain,
+                            recommendationMixes = recommendationMixes,
+                            recommendationsLoading = recommendationsLoading,
+                            onPlayMix = { tracks -> audioPlayerService.loadPlaylist(tracks, 0) },
                             againActions = com.varuna.rustify.ui.screens.HomeAgainActions(
                                 onPlay = { songs, index -> audioPlayerService.loadPlaylist(songs.map { it.toFullTrack() }, index) },
                                 onOpen = { s ->
