@@ -1030,4 +1030,12 @@
     <string name="ytm_home_load_failed">YouTube Music no ha respondido. Comprueba la conexión y vuelve a intentarlo.</string>
     <string name="ytm_home_back">Volver al inicio</string>
     <string name="ytm_home_refresh">Actualizar</string>
+
+    <string name="home_mixes_title">Mezclas para ti</string>
+    <string name="home_mix_filter_all">Todas</string>
+    <string name="home_mix_filter_spotify">Spotify</string>
+    <string name="home_mix_filter_ytm">YouTube Music</string>
+    <string name="home_mix_filter_yandex">Yandex Music</string>
+    <string name="home_mix_description">%1$s · según lo que escuchas últimamente</string>
+    <string name="home_mix_tracks">%1$d canciones</string>
 </resources>
