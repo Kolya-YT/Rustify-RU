@@ -31,5 +31,6 @@ class LibraryTabIndexTest {
         )
 
         assertEquals(0, visibleLibraryTabIndex(visible, LibraryTab.YANDEX))
+        assertEquals(0, visibleLibraryTabIndex(emptyList(), LibraryTab.YANDEX))
     }
 }
