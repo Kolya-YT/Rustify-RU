@@ -19,10 +19,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -51,16 +47,17 @@ import org.jetbrains.compose.resources.stringResource
 fun HomeMixesRow(
     mixes: List<HomeMix>,
     loading: Boolean,
+    selectedSource: String,
+    onSourceChange: (String) -> Unit,
     onPlay: (List<com.varuna.rustify.bridge.FullTrack>) -> Unit
 ) {
-    var selectedSource by rememberSaveable { mutableStateOf("all") }
     val options = buildList {
         add("all" to Res.string.home_mix_filter_all)
         if (mixes.any { it.source == "spotify" }) add("spotify" to Res.string.home_mix_filter_spotify)
         if (mixes.any { it.source == "ytm" }) add("ytm" to Res.string.home_mix_filter_ytm)
         if (mixes.any { it.source == "yandex" }) add("yandex" to Res.string.home_mix_filter_yandex)
     }
-    if (selectedSource != "all" && options.none { it.first == selectedSource }) selectedSource = "all"
+    if (selectedSource != "all" && options.none { it.first == selectedSource }) onSourceChange("all")
     val visible = if (selectedSource == "all") mixes else mixes.filter { it.source == selectedSource }
 
     Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
@@ -84,7 +81,7 @@ fun HomeMixesRow(
             options.forEach { (id, label) ->
                 FilterChip(
                     selected = selectedSource == id,
-                    onClick = { selectedSource = id },
+                    onClick = { onSourceChange(id) },
                     label = { Text(stringResource(label), maxLines = 1) }
                 )
             }
