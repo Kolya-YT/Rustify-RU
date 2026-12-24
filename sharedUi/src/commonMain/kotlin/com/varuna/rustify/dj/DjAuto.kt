@@ -2,6 +2,9 @@ package com.varuna.rustify.dj
 
 import com.varuna.rustify.bridge.FullTrack
 import com.varuna.rustify.bridge.SpotifyRepository
+import com.varuna.rustify.bridge.YtMusicRepository
+import com.varuna.rustify.bridge.YandexMusicRepository
+import com.varuna.rustify.bridge.toFullTrack
 import com.varuna.rustify.player.PlayerController
 import com.varuna.rustify.ui.AppPlatform
 import com.varuna.rustify.ui.appString
@@ -80,6 +83,9 @@ object DjAutoController {
     private var moodOrder: List<Int> = DjMoods.MOODS.indices.toList()
     private var favoritesProvider: (suspend () -> List<FullTrack>)? = null
     private var repoRef: SpotifyRepository? = null
+    private var ytmRepoRef: YtMusicRepository? = null
+    private var yandexRepoRef: YandexMusicRepository? = null
+    private var musicCatalogRef: String = "spotify"
     // The app's own objects, one each for the process: what the session reads, plays and speaks with.
     private var platformRef: AppPlatform? = null
     private var playerRef: PlayerController? = null
@@ -97,7 +103,10 @@ object DjAutoController {
         player: PlayerController,
         voice: DjVoiceOutput,
         repo: SpotifyRepository,
-        favoritesProvider: suspend () -> List<FullTrack>
+        favoritesProvider: suspend () -> List<FullTrack>,
+        ytmRepo: YtMusicRepository? = null,
+        yandexRepo: YandexMusicRepository? = null,
+        musicCatalog: String = "spotify"
     ) {
         // Already active → ignore the re-press (avoids restarting the session and a second voice).
         if (isActive) return
@@ -106,6 +115,9 @@ object DjAutoController {
         this.voiceRef = voice
         this.repoRef = repo
         this.favoritesProvider = favoritesProvider
+        this.ytmRepoRef = ytmRepo
+        this.yandexRepoRef = yandexRepo
+        this.musicCatalogRef = musicCatalog
         // Shuffle the initial mood + rotation order: it does not always start on "chill".
         this.moodOrder = DjMoods.MOODS.indices.shuffled()
         this.moodIndex = 0
@@ -167,7 +179,9 @@ object DjAutoController {
         if (moodIndex > 0 && moodIndex % moodOrder.size == 0) moodOrder = DjMoods.MOODS.indices.shuffled()
         val mood = DjMoods.MOODS[moodOrder[moodIndex % moodOrder.size]]
         segmentJob = scope.launch {
-            val tracks = buildSegment(platform, repo, mood)
+            val tracks = buildSegment(
+                platform, repo, mood, ytmRepoRef, yandexRepoRef, musicCatalogRef
+            )
             if (tracks.isEmpty()) {
                 // Nothing to play: if this was the start, release the session (the button returns to
                 // "Start"); if it was an advance, just drop the spinner and keep the current block.
@@ -187,24 +201,44 @@ object DjAutoController {
         }
     }
 
-    private suspend fun buildSegment(platform: AppPlatform, repo: SpotifyRepository, mood: DjMood): List<FullTrack> {
+    private suspend fun buildSegment(
+        platform: AppPlatform,
+        repo: SpotifyRepository,
+        mood: DjMood,
+        ytmRepo: YtMusicRepository?,
+        yandexRepo: YandexMusicRepository?,
+        musicCatalog: String
+    ): List<FullTrack> {
         val size = 5
         val source = DjSettings.autoSource(platform)
-        val favs = runCatching { favoritesProvider?.invoke() ?: emptyList() }.getOrDefault(emptyList())
-        // Shuffle the suggestions so we do not always serve Spotify's first results.
         val language = runCatching { com.varuna.rustify.platform.defaultLanguage() }.getOrDefault("en")
-        val moodQuery = if (language.startsWith("ru")) mood.russianQuery else mood.query
-        val suggestions = runCatching { DjMoodTracks.of(repo, moodQuery) }
-            .getOrDefault(emptyList()).shuffled()
+        // Spotify's editorial playlists are strongest with their canonical English names. The other
+        // catalogues receive a query in the user's language instead of silently switching to English.
+        val moodQuery = if (language.startsWith("ru") && musicCatalog != "spotify") mood.russianQuery else mood.query
 
-        // Without Spotify audio features (API unavailable), we classify the cached favorites by artist
-        // overlap with the mood: a favorite "belongs to this mood" if it shares an artist with the
-        // mood's suggestions (+ a search for the mood's artists). A robust approximation that still
-        // draws on the real favorites list.
+        val favs = when (musicCatalog) {
+            "ytm" -> runCatching { ytmRepo?.allFavorites?.map { it.toFullTrack() } ?: emptyList() }.getOrDefault(emptyList())
+            "yandex" -> runCatching { yandexRepo?.likedTracks()?.map { it.toFullTrack() } ?: emptyList() }.getOrDefault(emptyList())
+            else -> runCatching { favoritesProvider?.invoke() ?: emptyList() }.getOrDefault(emptyList())
+        }
+
+        // Resolve mood suggestions against the selected catalogue. Previously this controller always
+        // searched Spotify, even when the DJ screen had YouTube Music or Yandex selected.
+        val suggestions = when (musicCatalog) {
+            "ytm" -> runCatching { ytmRepo?.search(moodQuery)?.tracks?.map { it.toFullTrack() } ?: emptyList() }
+                .getOrDefault(emptyList())
+            "yandex" -> runCatching { yandexRepo?.search(moodQuery)?.map { it.toFullTrack() } ?: emptyList() }
+                .getOrDefault(emptyList())
+            else -> runCatching { DjMoodTracks.of(repo, moodQuery) }.getOrDefault(emptyList())
+        }.filter { it.id != null && it.name.isNotBlank() }.distinctBy { it.id }.shuffled()
+
+        // Match favourites to the mood using artists from the actual selected-catalogue results.
         val moodArtists = HashSet<String>()
         suggestions.forEach { t -> t.artists.forEach { a -> moodArtists.add(norm(a.name)) } }
-        runCatching { repo.searchArtists(moodQuery, limit = 5).items }.getOrNull()
-            ?.forEach { moodArtists.add(norm(it.name)) }
+        if (musicCatalog == "spotify") {
+            runCatching { repo.searchArtists(moodQuery, limit = 5).items }.getOrNull()
+                ?.forEach { moodArtists.add(norm(it.name)) }
+        }
         val favForMood = favs.filter { fav -> fav.artists.any { norm(it.name) in moodArtists } }
 
         // Metadata-vector ranking (DjVectors): orders favorites by cosine similarity to the mood's
