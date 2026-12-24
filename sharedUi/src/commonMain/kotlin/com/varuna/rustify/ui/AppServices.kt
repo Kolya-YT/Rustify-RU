@@ -95,10 +95,6 @@ interface AppServices {
     /** Gets the local mode's model ready while the DJ screen is open, so the first answer is not the slow one. */
     suspend fun warmUpLocalDj()
 
-    /** The microphone, for a spoken request to the DJ; remembered by the screen that listens. */
-    @Composable
-    fun rememberDjListener(): com.varuna.rustify.dj.DjListener
-
     /** What the DJ's settings show under the "local" mode (Android: Gemini Nano's panel). */
     @Composable
     fun LocalDjSettings()
