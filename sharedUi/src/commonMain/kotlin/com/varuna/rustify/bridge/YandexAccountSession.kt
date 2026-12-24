@@ -46,6 +46,9 @@ object YandexAccountSession {
                 problem = null
             } catch (e: Exception) {
                 account = null
+                // A stale token must not survive restart and keep the Yandex backend enabled.
+                platform.prefs().remove(YandexSettings.KEY_TOKEN)
+                AudioBackendSettings.disable(platform.prefs(), YandexAudioSource.ID)
                 problem = e.message ?: "Yandex authorization failed"
             } finally {
                 busy = false
