@@ -85,6 +85,7 @@ import com.varuna.rustify.ui.resources.backend_invidious
 import com.varuna.rustify.ui.resources.backend_stream
 import com.varuna.rustify.ui.resources.backend_subsonic
 import com.varuna.rustify.ui.resources.backend_ytdlp
+import com.varuna.rustify.ui.resources.backend_yandex
 import com.varuna.rustify.ui.resources.deezer_arl_legend
 import com.varuna.rustify.ui.resources.dz_arl_invalid
 import com.varuna.rustify.ui.resources.dz_arl_label
