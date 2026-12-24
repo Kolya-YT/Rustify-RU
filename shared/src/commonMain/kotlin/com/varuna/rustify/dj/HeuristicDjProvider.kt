@@ -15,6 +15,7 @@ class HeuristicDjProvider : DjProvider {
         val ru = context.language.startsWith("ru")
         val es = context.language.startsWith("es")
         fun l(ruText: String, esText: String, enText: String) = when { ru -> ruText; es -> esText; else -> enText }
+        fun l(esText: String, enText: String) = when { ru -> "Подбираю музыку под твой запрос"; es -> esText; else -> enText }
 
         val seeds = mutableListOf<DjSeed>()
         val introParts = mutableListOf<String>()
