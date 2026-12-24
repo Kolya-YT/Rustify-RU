@@ -43,6 +43,10 @@ fun GlobalDjVoiceController(
                 continuation.invokeOnCancellation { listener.stop() }
             }
 
+            if (phrase == null && !listener.isAvailable()) {
+                platform.toast("Доступ к микрофону не предоставлен. Разреши его в настройках приложения.")
+                return@LaunchedEffect
+            }
             if (!phrase.isNullOrBlank() && DjVoiceCommands.hasWakeWord(phrase)) {
                 when (val command = DjVoiceCommands.parse(phrase)) {
                     DjVoiceCommand.WakeUp ->
