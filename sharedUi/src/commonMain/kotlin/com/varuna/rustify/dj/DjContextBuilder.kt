@@ -23,7 +23,9 @@ object DjContextBuilder {
             ListeningTracker.stats(platform, 0L, com.varuna.rustify.platform.currentTimeMillis() + 1)
         }.getOrNull()
 
-        val topArtists = stats?.topArtists.orEmpty().map { it.name }.filter { it.isNotBlank() }.take(topN)
+        val recentArtists = stats?.recent.orEmpty().flatMap { it.artistNames }.filter { it.isNotBlank() }.distinct()
+        val topArtists = (recentArtists + stats?.topArtists.orEmpty().map { it.name })
+            .filter { it.isNotBlank() }.distinct().take(topN)
         // Recent listening is the strongest signal for a home mix: prefer what the person played
         // lately, then fill the remaining slots with their all-time favourites.
         val recentTracks = stats?.recent.orEmpty().map { event ->
