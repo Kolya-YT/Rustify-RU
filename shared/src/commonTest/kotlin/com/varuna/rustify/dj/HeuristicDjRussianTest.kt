@@ -22,7 +22,7 @@ class HeuristicDjRussianTest {
     }
 
     @Test
-    fun russian_artist_request_is_preserved_as_the_search_seed() = runBlocking {
+    fun russian_artist_request_is_preserved_as_the_search_seed() = runTest {
         val plan = HeuristicDjProvider().plan(context, "Подбери песни группы Кино")
         assertEquals("кино", plan.seeds.first { it.type == DjSeed.Type.ARTIST }.value)
         assertTrue(plan.seeds.any { it.type == DjSeed.Type.ARTIST })
