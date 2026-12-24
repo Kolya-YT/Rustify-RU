@@ -38,7 +38,7 @@ class IosDjListener : DjListener {
             return false
         }
         val recognizer = SFSpeechRecognizer(locale = NSLocale.currentLocale)
-        return recognizer.isAvailable()
+        return recognizer.isAvailable() && recognizer.supportsOnDeviceRecognition
     }
 
     @OptIn(ExperimentalForeignApi::class)
@@ -70,7 +70,7 @@ class IosDjListener : DjListener {
     private fun startRecognition(languageTag: String, onResult: (String) -> Unit, onError: () -> Unit) {
         val locale = if (languageTag.isNotBlank()) NSLocale(languageTag) else NSLocale.currentLocale
         val recognizer = SFSpeechRecognizer(locale = locale)
-        if (!recognizer.isAvailable() || !recognizer.supportsOnDeviceRecognition()) {
+        if (!recognizer.isAvailable() || !recognizer.supportsOnDeviceRecognition) {
             onError()
             return
         }
@@ -91,7 +91,8 @@ class IosDjListener : DjListener {
 
         val engine = AVAudioEngine()
         val request = SFSpeechAudioBufferRecognitionRequest()
-        request.shouldReportPartialResults = true\n        request.requiresOnDeviceRecognition = true
+        request.shouldReportPartialResults = true
+        request.requiresOnDeviceRecognition = true
 
         val inputNode = engine.inputNode
         val recordingFormat = inputNode.outputFormatForBus(0u)
