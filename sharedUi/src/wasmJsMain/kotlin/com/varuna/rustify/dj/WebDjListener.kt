@@ -27,7 +27,12 @@ class WebDjListener : DjListener {
 }
 
 private fun supported(): Boolean = js(
-    "typeof window !== 'undefined' && !!(window.SpeechRecognition || window.webkitSpeechRecognition)"
+    """(function() {
+        if (typeof window === 'undefined') return false;
+        var C = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!C) return false;
+        try { return 'processLocally' in new C(); } catch (_) { return false; }
+    })()"""
 )
 
 private fun startRecognition(
@@ -40,6 +45,8 @@ private fun startRecognition(
         if (!C) return false;
         try {
             var r = new C();
+            if (!("processLocally" in r)) return false;
+            r.processLocally = true;
             r.lang = language;
             r.maxAlternatives = 1;
             r.interimResults = false;
