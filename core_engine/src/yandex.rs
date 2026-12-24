@@ -21,6 +21,7 @@ const TIMEOUT_MS: u64 = 15_000;
 const STREAM_TTL_MS: u64 = 45_000;
 
 static TOKEN: Mutex<Option<String>> = Mutex::new(None);
+static USER_ID: Mutex<Option<String>> = Mutex::new(None);
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum YandexError {
@@ -173,11 +174,37 @@ pub async fn sign_in<E: Env>(access_token: &str) -> Result<YandexAccount, Yandex
         display_name: account["displayName"].as_str().unwrap_or_default().to_owned(),
     };
     *TOKEN.lock().unwrap_or_else(|e| e.into_inner()) = Some(access_token.to_owned());
+    *USER_ID.lock().unwrap_or_else(|e| e.into_inner()) = Some(result.uid.clone());
     Ok(result)
 }
 
 pub fn sign_out() {
     *TOKEN.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    *USER_ID.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+/// Add or remove a track from the authenticated account's liked tracks.
+pub async fn like<E: Env>(track_id: &str, liked: bool) -> Result<(), YandexError> {
+    let access_token = token()?;
+    let user_id = USER_ID.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        .ok_or(YandexError::NotAuthenticated)?;
+    let action = if liked { "add-multiple" } else { "remove" };
+    let mut form = form_urlencoded::Serializer::new(String::new());
+    form.append_pair("track-ids", track_id);
+    let response = E::fetch(
+        HttpRequest::new(Method::Post, format!("{API}/users/{}/likes/tracks/{action}", urlencoding::encode(&user_id)))
+            .header("Authorization", format!("OAuth {access_token}"))
+            .header("X-Yandex-Music-Client", CLIENT)
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .header("Accept", "application/json")
+            .timeout_ms(TIMEOUT_MS)
+            .body(form.finish().into_bytes()),
+    ).await?;
+    if !response.is_success() {
+        if response.status == 401 { return Err(YandexError::NotAuthenticated); }
+        return Err(YandexError::Status(response.status, response.text()));
+    }
+    Ok(())
 }
 
 pub async fn search<E: Env>(query: &str) -> Result<YandexSearchResults, YandexError> {
