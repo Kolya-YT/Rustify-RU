@@ -192,7 +192,7 @@ async fn get<E: Env>(path_and_query: &str, access_token: &str) -> Result<Value, 
 /// Starts Yandex Music's supported OAuth Device Flow. The user authenticates on Yandex's
 /// own page; Rustify never receives or stores the account password.
 pub async fn device_auth_start<E: Env>() -> Result<YandexDeviceCode, YandexError> {
-    let device_id = format!("rustify-{}", E::now_ms());
+    let device_id = format!("{:010}", E::now_ms().max(0) % 10_000_000_000i64);
     let pairs = [
         ("client_id", MUSIC_OAUTH_CLIENT_ID),
         ("device_id", device_id.as_str()),
