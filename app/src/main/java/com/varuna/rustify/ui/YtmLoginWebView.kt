@@ -86,7 +86,7 @@ fun YtmLoginWebView(onCookie: (String) -> Unit, onCancel: () -> Unit) {
                             // Only once back on the site: Google sets part of them before the sign-in ends.
                             if (done || url?.startsWith(MUSIC) != true) return
                             val cookies = jar.getCookie(MUSIC) ?: return
-                            if ("SAPISID=" !in cookies) return
+                            if ("SAPISID=" !in cookies && "__Secure-3PAPISID=" !in cookies) return
                             done = true
                             onCookie(cookies)
                         }
