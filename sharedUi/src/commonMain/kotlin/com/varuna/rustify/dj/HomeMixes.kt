@@ -14,8 +14,6 @@ import kotlinx.coroutines.coroutineScope
 data class HomeMix(
     val id: String,
     val source: String,
-    val title: String,
-    val description: String,
     val tracks: List<FullTrack>
 )
 
@@ -63,12 +61,6 @@ object HomeMixesRepository {
                     if (tracks.isEmpty()) null else HomeMix(
                         id = "personal-$source",
                         source = source,
-                        title = "Твой микс",
-                        description = when (source) {
-                            "spotify" -> "На основе последних прослушиваний · Spotify"
-                            "ytm" -> "На основе последних прослушиваний · YouTube Music"
-                            else -> "На основе последних прослушиваний · Яндекс Музыка"
-                        },
                         tracks = tracks
                     )
                 }.getOrNull()
