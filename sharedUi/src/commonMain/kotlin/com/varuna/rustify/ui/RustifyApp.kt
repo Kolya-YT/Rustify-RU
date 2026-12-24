@@ -95,6 +95,7 @@ import com.varuna.rustify.ui.screens.YtMusicLocalPlaylistScreen
 import com.varuna.rustify.ui.screens.YtMusicPlaylistScreen
 import com.varuna.rustify.ui.screens.YtMusicSearchScreen
 import com.varuna.rustify.ui.theme.RustifyTheme
+import com.varuna.rustify.ui.theme.liquidGlass
 import com.varuna.rustify.util.LinkTarget
 import com.varuna.rustify.util.canonicalUrl
 import com.varuna.rustify.util.deepLinkToken
@@ -394,7 +395,8 @@ fun RustifyApp(
                 }
                 if (isBottomNavScreen && !isLandscape) {
                     NavigationBar(
-                        containerColor = Color(0xFF121212),
+                        modifier = Modifier.liquidGlass(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)),
+                        containerColor = Color.Transparent,
                         contentColor = Color(0xFF1DB954)
                     ) {
                         NavigationBarItem(
