@@ -294,8 +294,7 @@ object DjAutoController {
         return pick(avoidRecent = true).ifEmpty { pick(avoidRecent = false) }
     }
 
-    private fun trackIdentity(track: FullTrack): String =
-        "${norm(track.name)}|${norm(track.artists.firstOrNull()?.name.orEmpty())}"
+    private fun trackIdentity(track: FullTrack): String = djTrackIdentity(track)
 
     private fun norm(s: String): String = s.trim().lowercase()
 
