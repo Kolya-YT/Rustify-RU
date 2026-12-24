@@ -474,9 +474,6 @@
     <string name="dj_auto_stop">Stop DJ</string>
     <string name="dj_auto_now">Now: %1$s</string>
     <string name="dj_auto_preparing">Preparing your session…</string>
-    <string name="dj_mic">Talk to the DJ</string>
-    <string name="dj_mic_unavailable">Speech recognition unavailable on this device</string>
-    <string name="dj_mic_permission">Microphone permission is needed to talk to the DJ</string>
     <string name="settings_dj_provider">AI provider</string>
     <string name="settings_dj_add_provider">Add custom provider</string>
     <string name="settings_dj_remove">Remove</string>
