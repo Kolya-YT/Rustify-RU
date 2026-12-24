@@ -28,8 +28,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.builtins.ListSerializer
-import kotlin.math.roundToInt
 
 /**
  * One contract for every catalogue. YTM is available anonymously; Spotify and Yandex require
@@ -260,7 +258,7 @@ class HomeRecommendationEngine(
             .map { it.trackId }.filter { it.isNotBlank() }.toSet()
         languages = languagePreferences(stats)
         val seeds = initialSeeds(stats, nowPlaying(), queue()).take(MAX_SEEDS)
-        runProviders(seeds, languages, onUpdate, initial = true)
+        runProviders(seeds, languages, onUpdate)
         val final = mutex.withLock {
             initialized = true
             loading = false
@@ -313,8 +311,7 @@ class HomeRecommendationEngine(
     private suspend fun runProviders(
         seeds: List<FullTrack>,
         languages: List<String>,
-        onUpdate: suspend (RecommendationSnapshot) -> Unit,
-        initial: Boolean
+        onUpdate: suspend (RecommendationSnapshot) -> Unit
     ) = coroutineScope {
         providers.forEach { provider ->
             launch {
@@ -406,7 +403,9 @@ class HomeRecommendationEngine(
         val hasUnexpanded = candidates.values.any { candidate ->
             availableProviders.any { "${it.id}|${RecommendationRanker.canonicalKey(candidate.track)}" !in expandedSeeds }
         }
-        val hasMore = visible.size < candidates.size || hasUnexpanded
+        val visibleKeys = visible.mapTo(HashSet(), RecommendationRanker::canonicalKey)
+        val hasUnshown = candidates.keys.any { it !in visibleKeys }
+        val hasMore = hasUnshown || hasUnexpanded
         return RecommendationSnapshot(visible.toList(), mixes, hasMore, loading)
     }
 
