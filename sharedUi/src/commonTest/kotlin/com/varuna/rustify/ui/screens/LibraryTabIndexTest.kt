@@ -4,8 +4,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class LibraryTabIndexTest {
-    private fun visibleIndex(tabs: List<LibraryTab>, selected: LibraryTab): Int =
-        visibleLibraryTabIndex(tabs, selected)
 
     @Test
     fun filtered_tabs_use_visible_position_not_enum_ordinal() {
@@ -18,7 +16,7 @@ class LibraryTabIndexTest {
             LibraryTab.YANDEX
         )
 
-        assertEquals(5, visibleIndex(visible, LibraryTab.YANDEX))
+        assertEquals(5, visibleLibraryTabIndex(visible, LibraryTab.YANDEX))
         assertEquals(6, LibraryTab.YANDEX.ordinal)
     }
 
