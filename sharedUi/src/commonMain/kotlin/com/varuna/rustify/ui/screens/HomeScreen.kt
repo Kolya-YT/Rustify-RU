@@ -62,6 +62,7 @@ import com.varuna.rustify.ui.resources.*
 import com.varuna.rustify.bridge.BrowseSection
 import com.varuna.rustify.bridge.BrowseSectionItem
 import com.varuna.rustify.ui.components.PlaylistItemCard
+import com.varuna.rustify.dj.HomeMix
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -94,7 +95,10 @@ fun HomeScreen(
     publicSections: List<BrowseSection> = emptyList(),
     /** What the history offers again; nothing on a fresh install. */
     again: com.varuna.rustify.bridge.ListenAgain = com.varuna.rustify.bridge.ListenAgain(),
-    againActions: HomeAgainActions? = null
+    againActions: HomeAgainActions? = null,
+    recommendationMixes: List<HomeMix> = emptyList(),
+    recommendationsLoading: Boolean = false,
+    onPlayMix: (List<com.varuna.rustify.bridge.FullTrack>) -> Unit = {}
 ) {
     val darkBackground = Color(0xFF121212)
     val gradientColor = Color(0xFF2E2E2E)
@@ -278,6 +282,16 @@ fun HomeScreen(
                                 modifier = Modifier.padding(20.dp)
                             )
                         }
+                    }
+                }
+
+                if (recommendationMixes.isNotEmpty() || recommendationsLoading) {
+                    item(key = "personal-mixes") {
+                        HomeMixesRow(
+                            mixes = recommendationMixes,
+                            loading = recommendationsLoading,
+                            onPlay = onPlayMix
+                        )
                     }
                 }
 
