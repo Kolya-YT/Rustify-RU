@@ -365,4 +365,12 @@
     <string name="jam_leaving">Выходим из комнаты…</string>
     <string name="jam_host_participant">%1$s · ведущий</string>
     <string name="jam_error">Ошибка комнаты: %1$s</string>
+
+    <string name="home_mixes_title">Миксы для тебя</string>
+    <string name="home_mix_filter_all">Все</string>
+    <string name="home_mix_filter_spotify">Spotify</string>
+    <string name="home_mix_filter_ytm">YouTube Music</string>
+    <string name="home_mix_filter_yandex">Яндекс Музыка</string>
+    <string name="home_mix_description">%1$s · на основе последних прослушиваний</string>
+    <string name="home_mix_tracks">%1$d треков</string>
 </resources>
