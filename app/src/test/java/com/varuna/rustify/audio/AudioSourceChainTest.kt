@@ -21,7 +21,8 @@ class AudioSourceChainTest {
         private val delayMs: Long,
         private val answer: String?,
         private val honoursHint: Boolean = true,
-        private val fails: Boolean = false
+        private val fails: Boolean = false,
+        private val failureMessage: String = "$id broke"
     ) : AudioSourceProvider {
         var asked = 0
         override val capabilities = AudioSourceCapabilities(
@@ -31,7 +32,7 @@ class AudioSourceChainTest {
         override suspend fun resolveStreamUrl(track: FullTrack, hint: String?): Result<StreamInfo> {
             asked++
             delay(delayMs)
-            if (fails) return Result.failure(IllegalStateException("$id broke"))
+            if (fails) return Result.failure(IllegalStateException(failureMessage))
             return Result.success(StreamInfo(uri = answer ?: error("no answer")))
         }
         override suspend fun downloadTo(track: FullTrack, dst: File, onProgress: (Int) -> Unit) =
@@ -97,8 +98,7 @@ class AudioSourceChainTest {
 
     @Test
     fun `a rate limited provider hands over to the next provider`() = runBlocking {
-        val limited = object : Fake("limited", delayMs = 10, answer = null, fails = true) {
-        }
+        val limited = Fake("limited", delayMs = 10, answer = null, fails = true, failureMessage = "HTTP 429 rate limited")
         val fallback = Fake("fallback", delayMs = 10, answer = "fallback-url")
         val (id, info) = AudioSourceChain(listOf(limited, fallback), hedgeAfterMs = 5_000)
             .resolveStreamUrl(track).getOrThrow()
