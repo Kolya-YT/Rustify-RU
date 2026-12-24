@@ -204,13 +204,13 @@ object AppUpdate {
         // and versionName omitted the build suffix. This prevents a false update prompt on every
         // launch when the user already has the newest APK installed.
         val installedDigest = installedApkSha256(context)
-        val installedAssetIsLatest = releases.any { release ->
-            val assets = release.optJSONArray("assets") ?: return@any false
+        val latestDeviceAssetDigest = releases.firstNotNullOfOrNull { release ->
+            val assets = release.optJSONArray("assets") ?: return@firstNotNullOfOrNull null
             val assetList = (0 until assets.length()).mapNotNull { assets.optJSONObject(it) }
-            val matching = matchApkAsset(assetList) ?: return@any false
-            sameInstalledAsset(installedDigest, matching.optString("digest").takeIf { it.isNotBlank() })
+            val matching = matchApkAsset(assetList) ?: return@firstNotNullOfOrNull null
+            matching.optString("digest").takeIf { it.isNotBlank() }
         }
-        if (installedAssetIsLatest) return@withContext null
+        if (sameInstalledAsset(installedDigest, latestDeviceAssetDigest)) return@withContext null
 
         val missed = releases.filter { isNewer(it.optString("tag_name"), installed) }
         if (missed.isEmpty()) return@withContext null
