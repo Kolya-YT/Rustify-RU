@@ -71,7 +71,13 @@ val appPackageVersion: String = run {
 }
 val rustifyBuildNumber = providers.gradleProperty("rustify.buildNumber").orNull
     ?.toIntOrNull()?.coerceAtLeast(0) ?: 0
-val desktopPackageVersion = if (rustifyBuildNumber > 0) "$appPackageVersion.$rustifyBuildNumber" else appPackageVersion
+// jpackage/MSI accepts exactly three numeric components. Encode build N in the
+// patch component as patch*1000+N; DesktopUpdate decodes it back for comparison.
+val desktopPackageVersion = appPackageVersion.split(".").let { parts ->
+    require(parts.size == 3) { "Desktop package version must be MAJOR.MINOR.PATCH" }
+    val encodedPatch = (parts[2].toInt() * 1_000) + rustifyBuildNumber
+    "${parts[0]}.${parts[1]}.$encodedPatch"
+}
 
 val coreTargetDir = rootProject.file("core_engine/target/desktop")
 val cargoCommand: String = run {
