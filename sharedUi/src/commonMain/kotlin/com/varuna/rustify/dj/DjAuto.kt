@@ -32,6 +32,10 @@ import org.jetbrains.compose.resources.StringResource
 internal fun djCatalogMoodQuery(language: String, catalog: String, englishQuery: String, russianQuery: String): String =
     if (language.startsWith("ru") && catalog != "spotify") russianQuery else englishQuery
 
+/** Selected catalogue first, then the remaining connected catalogues as independent fallbacks. */
+internal fun djCatalogSearchOrder(preferred: String): List<String> =
+    (listOf(preferred, "spotify", "ytm", "yandex")).distinct()
+
 data class DjMood(
     val id: String,
     /** What its playlists are searched by ([DjMoodTracks]): a playlist's name, not a pile of keywords. */
@@ -222,29 +226,44 @@ object DjAutoController {
         // catalogues receive a query in the user's language instead of silently switching to English.
         val moodQuery = djCatalogMoodQuery(language, musicCatalog, mood.query, mood.russianQuery)
 
-        val favs = when (musicCatalog) {
-            "ytm" -> runCatching { ytmRepo?.allFavorites?.map { it.toFullTrack() } ?: emptyList() }.getOrDefault(emptyList())
-            "yandex" -> runCatching { yandexRepo?.likedTracks()?.map { it.toFullTrack() } ?: emptyList() }.getOrDefault(emptyList())
-            else -> runCatching { favoritesProvider?.invoke() ?: emptyList() }.getOrDefault(emptyList())
-        }
+        // The preferred catalogue is tried first, but the other connected catalogues are not
+        // ignored: a rate limit, network error or empty search on one provider must not leave the
+        // DJ silent. Every provider is isolated so one failure cannot cancel the other searches.
+        val catalogOrder = djCatalogSearchOrder(musicCatalog)
+        val favs = buildList {
+            for (catalog in catalogOrder) {
+                val tracks = when (catalog) {
+                    "ytm" -> runCatching { ytmRepo?.allFavorites?.map { it.toFullTrack() } ?: emptyList() }.getOrDefault(emptyList())
+                    "yandex" -> runCatching { yandexRepo?.likedTracks()?.map { it.toFullTrack() } ?: emptyList() }.getOrDefault(emptyList())
+                    else -> runCatching { favoritesProvider?.invoke() ?: emptyList() }.getOrDefault(emptyList())
+                }
+                addAll(tracks)
+            }
+        }.filter { it.id != null && it.name.isNotBlank() }
+            .distinctBy { it.id }
+            .distinctBy { trackIdentity(it) }
 
-        // Resolve mood suggestions against the selected catalogue. Previously this controller always
-        // searched Spotify, even when the DJ screen had YouTube Music or Yandex selected.
-        val suggestions = when (musicCatalog) {
-            "ytm" -> runCatching { ytmRepo?.search(moodQuery)?.tracks?.map { it.toFullTrack() } ?: emptyList() }
-                .getOrDefault(emptyList())
-            "yandex" -> runCatching { yandexRepo?.search(moodQuery)?.map { it.toFullTrack() } ?: emptyList() }
-                .getOrDefault(emptyList())
-            else -> runCatching { DjMoodTracks.of(repo, moodQuery) }.getOrDefault(emptyList())
-        }.filter { it.id != null && it.name.isNotBlank() }.distinctBy { it.id }.shuffled()
+        val suggestions = buildList {
+            for (catalog in catalogOrder) {
+                val query = djCatalogMoodQuery(language, catalog, mood.query, mood.russianQuery)
+                val tracks = when (catalog) {
+                    "ytm" -> runCatching { ytmRepo?.search(query)?.tracks?.map { it.toFullTrack() } ?: emptyList() }
+                        .getOrDefault(emptyList())
+                    "yandex" -> runCatching { yandexRepo?.search(query)?.map { it.toFullTrack() } ?: emptyList() }
+                        .getOrDefault(emptyList())
+                    else -> runCatching { DjMoodTracks.of(repo, query) }.getOrDefault(emptyList())
+                }
+                addAll(tracks)
+            }
+        }.filter { it.id != null && it.name.isNotBlank() }
+            .distinctBy { it.id }
+            // Prefer the selected catalogue's copy when the same recording exists in more than one.
+            .distinctBy { trackIdentity(it) }
+            .shuffled()
 
-        // Match favourites to the mood using artists from the actual selected-catalogue results.
+        // Match favourites to the mood using artists from all successful catalogue searches.
         val moodArtists = HashSet<String>()
         suggestions.forEach { t -> t.artists.forEach { a -> moodArtists.add(norm(a.name)) } }
-        if (musicCatalog == "spotify") {
-            runCatching { repo.searchArtists(moodQuery, limit = 5).items }.getOrNull()
-                ?.forEach { moodArtists.add(norm(it.name)) }
-        }
         val favForMood = favs.filter { fav -> fav.artists.any { norm(it.name) in moodArtists } }
 
         // Metadata-vector ranking (DjVectors): orders favorites by cosine similarity to the mood's
@@ -274,6 +293,9 @@ object DjAutoController {
         // First avoiding repeats; if the library is small and runs dry, retry without avoiding them.
         return pick(avoidRecent = true).ifEmpty { pick(avoidRecent = false) }
     }
+
+    private fun trackIdentity(track: FullTrack): String =
+        "${norm(track.name)}|${norm(track.artists.firstOrNull()?.name.orEmpty())}"
 
     private fun norm(s: String): String = s.trim().lowercase()
 
