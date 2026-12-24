@@ -8,6 +8,7 @@ import com.varuna.rustify.bridge.YtmAccountSession
 import com.varuna.rustify.bridge.YtMusicRepository
 import com.varuna.rustify.bridge.toFullTrack
 import com.varuna.rustify.ui.AppPlatform
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -23,11 +24,8 @@ data class HomeMix(
 )
 
 /**
- * Builds lightweight personal mixes from the same listening context as DJ.
- *
- * The home page must not invoke a configured remote AI provider just to render recommendations:
- * use the offline heuristic and let the catalogue do the matching. Each catalogue is isolated,
- * so a disconnected or temporarily unavailable service cannot hide the others.
+ * Builds mixes only from connected catalogues. Each source is isolated, so a failed provider cannot
+ * hide the others; the combined rows round-robin tracks from every source that answered.
  */
 object HomeMixesRepository {
     suspend fun load(
@@ -47,24 +45,24 @@ object HomeMixesRepository {
         val jobs = sources.flatMap { source ->
             buildList {
                 add(async { personalMix(platform, spotify, ytm, yandex, source, nowPlaying, queue) })
-                if (source == "spotify") add(async { spotifyNewReleases(spotify) })
-                if (source == "ytm") add(async { ytmNewReleases(ytm) })
-                if (source == "yandex") add(async { yandexNewReleases(yandex) })
+                when (source) {
+                    "spotify" -> add(async { spotifyNewReleases(spotify) })
+                    "ytm" -> add(async { ytmNewReleases(ytm) })
+                    "yandex" -> add(async { yandexNewReleases(yandex) })
+                }
             }
         }
         val loaded = jobs.awaitAll().filterNotNull()
-        val personal = loaded.filter { it.type == "personal" }
-        val releases = loaded.filter { it.type == "new_releases" }
+        val personal = interleave(loaded.filter { it.type == "personal" })
+        val releases = interleave(loaded.filter { it.type == "new_releases" })
         buildList {
-            val mixedPersonal = interleave(personal)
-            if (mixedPersonal.isNotEmpty()) add(HomeMix("personal-all", "all", mixedPersonal))
-            val mixedReleases = interleave(releases)
-            if (mixedReleases.isNotEmpty()) add(HomeMix("new-all", "all", mixedReleases, "new_releases"))
+            if (personal.isNotEmpty()) add(HomeMix("personal-all", "all", personal))
+            if (releases.isNotEmpty()) add(HomeMix("new-all", "all", releases, "new_releases"))
             addAll(loaded)
         }
     }
 
-    /** Round-robin tracks from each authorized provider so the combined mix really alternates sources. */
+    /** Round-robin tracks from each authorized provider, preserving source diversity. */
     private fun interleave(mixes: List<HomeMix>): List<FullTrack> {
         val queues = mixes.map { it.tracks.toMutableList() }.filter { it.isNotEmpty() }
         val seen = HashSet<String>()
@@ -91,56 +89,62 @@ object HomeMixesRepository {
         nowPlaying: FullTrack?,
         queue: List<FullTrack>
     ): HomeMix? = withTimeoutOrNull(20_000L) {
-        runCatching {
-        val engine = DjEngine(
-            platform = platform,
-            repo = spotify,
-            localProvider = { HeuristicDjProvider() },
-            ytmRepo = ytm,
-            yandexRepo = yandex,
-            musicCatalog = source,
-            providerOverride = HeuristicDjProvider()
-        )
-        val result = engine.run(request = "discover new music", nowPlaying = nowPlaying, queue = queue, targetCount = 24)
+        val result = attempt {
+            val engine = DjEngine(
+                platform = platform,
+                repo = spotify,
+                localProvider = { HeuristicDjProvider() },
+                ytmRepo = ytm,
+                yandexRepo = yandex,
+                musicCatalog = source,
+                providerOverride = HeuristicDjProvider()
+            )
+            engine.run(request = "discover new music", nowPlaying = nowPlaying, queue = queue, targetCount = 24)
+        } ?: return@withTimeoutOrNull null
         val tracks = result.tracks.filter { it.id != null }.distinctBy { it.id }
-        if (tracks.isEmpty()) null else HomeMix(id = "personal-$source", source = source, tracks = tracks)
-        }.getOrNull()
+        if (tracks.isEmpty()) null else HomeMix("personal-$source", source, tracks)
     }
 
-    /** Recent Spotify releases, expanded to a short playable preview rather than album-only tiles. */
+    /** Spotify's new-release shelf, expanded into playable tracks. */
     private suspend fun spotifyNewReleases(spotify: SpotifyRepository): HomeMix? = withTimeoutOrNull(12_000L) {
-        runCatching {
-        val albums = spotify.getNewReleases(limit = 5).items
+        val albums = attempt { spotify.getNewReleases(limit = 5).items } ?: return@withTimeoutOrNull null
         val tracks = coroutineScope {
             albums.map { album ->
-                async { runCatching { spotify.getAlbumTracks(album.id, limit = 8, offset = 0).items }.getOrDefault(emptyList()) }
+                async { attempt { spotify.getAlbumTracks(album.id, limit = 8, offset = 0).items }.orEmpty() }
             }.awaitAll().flatten()
         }.distinctBy { it.id }
         if (tracks.isEmpty()) null else HomeMix("new-spotify", "spotify", tracks, "new_releases")
-        }.getOrNull()
     }
-
 
     /** Yandex's personalized new-releases landing shelf, expanded into playable tracks. */
     private suspend fun yandexNewReleases(yandex: YandexMusicRepository): HomeMix? = withTimeoutOrNull(25_000L) {
-        runCatching {
-            val tracks = yandex.newReleases().filter { it.available }.map { it.toFullTrack() }.distinctBy { it.id }
-            if (tracks.isEmpty()) null else HomeMix("new-yandex", "yandex", tracks, "new_releases")
-        }.getOrNull()
+        val tracks = attempt { yandex.newReleases() }.orEmpty()
+            .filter { it.available }
+            .map { it.toFullTrack() }
+            .distinctBy { it.id }
+        if (tracks.isEmpty()) null else HomeMix("new-yandex", "yandex", tracks, "new_releases")
     }
 
-    /** YouTube Music's own new-albums shelf, with a few tracks from each release. */
+    /** YouTube Music's new-albums shelf, with a few tracks from each release. */
     private suspend fun ytmNewReleases(ytm: YtMusicRepository): HomeMix? = withTimeoutOrNull(12_000L) {
-        runCatching {
-            ytm.ensureHome(emptyList())
-            val albums = ytm.home?.shelves?.firstOrNull { it.id == "new_albums" }?.albums.orEmpty().take(4)
-            val tracks = coroutineScope {
-                albums.map { album ->
-                    async { runCatching { ytm.getAlbum(album.browseId)?.tracks.orEmpty().take(8).map { it.toFullTrack() } }.getOrDefault(emptyList()) }
-                }.awaitAll().flatten()
-            }.distinctBy { it.id }
-            if (tracks.isEmpty()) null else HomeMix("new-ytm", "ytm", tracks, "new_releases")
-        }.getOrNull()
+        if (attempt { ytm.ensureHome(emptyList()) } == null) return@withTimeoutOrNull null
+        val albums = ytm.home?.shelves?.firstOrNull { it.id == "new_albums" }?.albums.orEmpty().take(4)
+        val tracks = coroutineScope {
+            albums.map { album ->
+                async {
+                    attempt { ytm.getAlbum(album.browseId)?.tracks.orEmpty().take(8).map { it.toFullTrack() } }
+                        .orEmpty()
+                }
+            }.awaitAll().flatten()
+        }.distinctBy { it.id }
+        if (tracks.isEmpty()) null else HomeMix("new-ytm", "ytm", tracks, "new_releases")
     }
 
+    private suspend fun <T> attempt(block: suspend () -> T): T? = try {
+        block()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
+    }
 }
