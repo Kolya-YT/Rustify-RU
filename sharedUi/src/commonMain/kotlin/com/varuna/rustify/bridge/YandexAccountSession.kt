@@ -45,11 +45,12 @@ object YandexAccountSession {
   finally {busy=false}
  }
  fun isLiked(trackId: String): Boolean = likedTrackIds.contains(trackId)
- suspend fun toggleLike(trackId: String): Boolean {
+ suspend fun toggleLike(trackId: String, albumId: String = ""): Boolean {
   if (!isConnected || trackId.isBlank()) return false
   val liked = !isLiked(trackId)
+  val wireId = if (albumId.isBlank()) trackId else "$trackId:$albumId"
   return try {
-   CoreRequests.ymLike(trackId, liked)
+   CoreRequests.ymLike(wireId, liked)
    if (liked) likedTrackIds.add(trackId) else likedTrackIds.remove(trackId)
    true
   } catch (e: Exception) {
