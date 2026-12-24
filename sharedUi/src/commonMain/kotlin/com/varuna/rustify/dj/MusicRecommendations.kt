@@ -278,7 +278,7 @@ class HomeRecommendationEngine(
             targetVisible += PAGE_SIZE
             candidates.values.asSequence()
                 .map { it.track }
-                 .filter { track -> availableProviders.any { "${it.id}|${RecommendationRanker.canonicalKey(track)}" !in expandedSeeds }
+                 .filter { track -> availableProviders.any { provider -> "${provider.id}|${RecommendationRanker.canonicalKey(track)}" !in expandedSeeds } }
                 .distinctBy(RecommendationRanker::canonicalKey)
                 .take(MAX_SEEDS)
                 .toList()
