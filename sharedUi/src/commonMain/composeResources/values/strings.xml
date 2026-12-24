@@ -1046,4 +1046,12 @@
     <string name="jam_leaving">Leaving room…</string>
     <string name="jam_host_participant">%1$s · host</string>
     <string name="jam_error">Room error: %1$s</string>
+
+    <string name="home_mixes_title">Mixes for you</string>
+    <string name="home_mix_filter_all">All</string>
+    <string name="home_mix_filter_spotify">Spotify</string>
+    <string name="home_mix_filter_ytm">YouTube Music</string>
+    <string name="home_mix_filter_yandex">Yandex Music</string>
+    <string name="home_mix_description">%1$s · based on your recent listening</string>
+    <string name="home_mix_tracks">%1$d tracks</string>
 </resources>
