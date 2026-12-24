@@ -278,6 +278,7 @@ class HomeRecommendationEngine(
             if (loading) return snapshotLocked()
             loading = true
             targetVisible += PAGE_SIZE
+            fillVisibleLocked()
             candidates.values.asSequence()
                 .map { it.track }
                  .filter { track -> availableProviders.any { "${it.id}|${RecommendationRanker.canonicalKey(track)}" !in expandedSeeds } }
@@ -301,7 +302,6 @@ class HomeRecommendationEngine(
                     }
                 }
             }
-        }
         }
         val final = mutex.withLock {
             loading = false
