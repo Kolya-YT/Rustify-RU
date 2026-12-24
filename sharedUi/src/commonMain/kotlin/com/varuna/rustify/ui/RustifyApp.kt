@@ -61,6 +61,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import org.jetbrains.compose.resources.stringResource
@@ -361,6 +362,11 @@ fun RustifyApp(
 
 
     Scaffold(
+        modifier = Modifier.background(
+            Brush.linearGradient(
+                colors = listOf(Color(0xFF0C111C), Color(0xFF151922), Color(0xFF10251D))
+            )
+        ),
         bottomBar = {
             if (isTravelScreen) return@Scaffold // Travel draws its own miniplayer over the map.
             Column(modifier = Modifier.fillMaxWidth()) {
@@ -473,7 +479,7 @@ fun RustifyApp(
                 }
             }
         },
-        containerColor = Color(0xFF121212),
+        containerColor = Color.Transparent,
         contentWindowInsets = if (isLandscape || isTravelScreen) WindowInsets(0, 0, 0, 0) else ScaffoldDefaults.contentWindowInsets
     ) { paddingValues ->
         val contentModifier = if (isLandscape) {
