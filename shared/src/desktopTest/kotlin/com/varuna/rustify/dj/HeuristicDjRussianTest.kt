@@ -15,14 +15,14 @@ class HeuristicDjRussianTest {
     )
 
     @Test
-    fun russian_chill_request_is_understood_and_keeps_russian_intro() = runTest {
+    fun russian_chill_request_is_understood_and_keeps_russian_intro() = runBlocking {
         val plan = HeuristicDjProvider().plan(context, "Подбери спокойную музыку для вечера")
         assertTrue(plan.seeds.any { it.type == DjSeed.Type.MOOD && it.value == "chill" })
         assertTrue(plan.intro.any { it in 'А'..'я' })
     }
 
     @Test
-    fun russian_artist_request_is_preserved_as_the_search_seed() = runTest {
+    fun russian_artist_request_is_preserved_as_the_search_seed() = runBlocking {
         val plan = HeuristicDjProvider().plan(context, "Подбери песни группы Кино")
         assertEquals("кино", plan.seeds.first { it.type == DjSeed.Type.ARTIST }.value)
         assertTrue(plan.seeds.any { it.type == DjSeed.Type.ARTIST })
