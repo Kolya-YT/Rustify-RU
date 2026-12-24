@@ -26,7 +26,6 @@ import com.varuna.rustify.ui.LocalAppPlatform
 import kotlinx.coroutines.launch
 import com.varuna.rustify.ui.resources.Res
 import com.varuna.rustify.ui.resources.yandex_not_connected
-import com.varuna.rustify.ui.resources.yandex_search_empty
 import com.varuna.rustify.ui.resources.yandex_no_results
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.stringResource
@@ -48,8 +47,7 @@ import org.jetbrains.compose.resources.stringResource
   !YandexAccountSession.isConnected -> Column(Modifier.fillMaxSize().padding(24.dp),verticalArrangement=Arrangement.Center){Text(stringResource(Res.string.yandex_not_connected),color=Color.Gray)}
   loading -> Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally){CircularProgressIndicator(color=Color(0xFF1DB954))}
   error!=null -> Column(Modifier.fillMaxSize().padding(24.dp),verticalArrangement=Arrangement.Center){Text(error.orEmpty(),color=Color(0xFFFFB74D))}
-  tracks.isEmpty() -> Column(Modifier.fillMaxSize().padding(24.dp),verticalArrangement=Arrangement.Center){Text(stringResource(Res.string.yandex_no_results),color=Color.Gray)}
-  tracks.isEmpty() && query.isBlank() -> Column(Modifier.fillMaxSize().padding(24.dp),verticalArrangement=Arrangement.Center){Text("В Яндекс Музыке пока нет понравившихся треков",color=Color.Gray)}
+  tracks.isEmpty() -> Column(Modifier.fillMaxSize().padding(24.dp),verticalArrangement=Arrangement.Center){Text(if(query.isBlank()) "В Яндекс Музыке пока нет понравившихся треков" else stringResource(Res.string.yandex_no_results),color=Color.Gray)}
   else -> LazyColumn(Modifier.fillMaxSize()) {
    itemsIndexed(tracks,key={_,track->track.id}){index,track->
     val full=track.toFullTrack()
