@@ -119,6 +119,13 @@ enum class LibraryTab {
 }
 
 
+/**
+ * Resolves the selected tab to its position in the currently visible (filtered) tab list.
+ * Enum ordinals cannot be used because service tabs can be disabled independently.
+ */
+internal fun visibleLibraryTabIndex(tabs: List<LibraryTab>, selected: LibraryTab): Int =
+    tabs.indexOf(selected).takeIf { it >= 0 } ?: 0
+
 @Composable
 fun LibraryScreen(
     spotifyRepo: SpotifyRepository,
