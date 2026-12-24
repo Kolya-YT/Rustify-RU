@@ -2,6 +2,8 @@ package com.varuna.rustify.dj
 
 import com.varuna.rustify.bridge.FullTrack
 import com.varuna.rustify.bridge.SpotifyRepository
+import com.varuna.rustify.bridge.YtMusicRepository
+import com.varuna.rustify.bridge.YandexMusicRepository
 import com.varuna.rustify.player.PlayerController
 import com.varuna.rustify.ui.AppPlatform
 import com.varuna.rustify.ui.appString
@@ -23,6 +25,17 @@ import org.jetbrains.compose.resources.StringResource
  * A mood of the autonomous DJ: a vibe with its search query (in English, which matches best on
  * Spotify) and its i18n labels.
  */
+/**
+ * Search language is catalog-aware: Spotify's editorial playlists use canonical English names,
+ * while YTM and Yandex should receive the user's Russian query.
+ */
+internal fun djCatalogMoodQuery(language: String, catalog: String, englishQuery: String, russianQuery: String): String =
+    if (language.startsWith("ru") && catalog != "spotify") russianQuery else englishQuery
+
+/** Selected catalogue first, then the remaining connected catalogues as independent fallbacks. */
+internal fun djCatalogSearchOrder(preferred: String): List<String> =
+    (listOf(preferred, "spotify", "ytm", "yandex")).distinct()
+
 data class DjMood(
     val id: String,
     /** What its playlists are searched by ([DjMoodTracks]): a playlist's name, not a pile of keywords. */
@@ -80,6 +93,9 @@ object DjAutoController {
     private var moodOrder: List<Int> = DjMoods.MOODS.indices.toList()
     private var favoritesProvider: (suspend () -> List<FullTrack>)? = null
     private var repoRef: SpotifyRepository? = null
+    private var ytmRepoRef: YtMusicRepository? = null
+    private var yandexRepoRef: YandexMusicRepository? = null
+    private var musicCatalogRef: String = "spotify"
     // The app's own objects, one each for the process: what the session reads, plays and speaks with.
     private var platformRef: AppPlatform? = null
     private var playerRef: PlayerController? = null
@@ -97,7 +113,10 @@ object DjAutoController {
         player: PlayerController,
         voice: DjVoiceOutput,
         repo: SpotifyRepository,
-        favoritesProvider: suspend () -> List<FullTrack>
+        favoritesProvider: suspend () -> List<FullTrack>,
+        ytmRepo: YtMusicRepository? = null,
+        yandexRepo: YandexMusicRepository? = null,
+        musicCatalog: String = "spotify"
     ) {
         // Already active → ignore the re-press (avoids restarting the session and a second voice).
         if (isActive) return
@@ -106,6 +125,9 @@ object DjAutoController {
         this.voiceRef = voice
         this.repoRef = repo
         this.favoritesProvider = favoritesProvider
+        this.ytmRepoRef = ytmRepo
+        this.yandexRepoRef = yandexRepo
+        this.musicCatalogRef = musicCatalog
         // Shuffle the initial mood + rotation order: it does not always start on "chill".
         this.moodOrder = DjMoods.MOODS.indices.shuffled()
         this.moodIndex = 0
@@ -167,7 +189,9 @@ object DjAutoController {
         if (moodIndex > 0 && moodIndex % moodOrder.size == 0) moodOrder = DjMoods.MOODS.indices.shuffled()
         val mood = DjMoods.MOODS[moodOrder[moodIndex % moodOrder.size]]
         segmentJob = scope.launch {
-            val tracks = buildSegment(platform, repo, mood)
+            val tracks = buildSegment(
+                platform, repo, mood, ytmRepoRef, yandexRepoRef, musicCatalogRef
+            )
             if (tracks.isEmpty()) {
                 // Nothing to play: if this was the start, release the session (the button returns to
                 // "Start"); if it was an advance, just drop the spinner and keep the current block.
@@ -187,24 +211,59 @@ object DjAutoController {
         }
     }
 
-    private suspend fun buildSegment(platform: AppPlatform, repo: SpotifyRepository, mood: DjMood): List<FullTrack> {
+    private suspend fun buildSegment(
+        platform: AppPlatform,
+        repo: SpotifyRepository,
+        mood: DjMood,
+        ytmRepo: YtMusicRepository?,
+        yandexRepo: YandexMusicRepository?,
+        musicCatalog: String
+    ): List<FullTrack> {
         val size = 5
         val source = DjSettings.autoSource(platform)
-        val favs = runCatching { favoritesProvider?.invoke() ?: emptyList() }.getOrDefault(emptyList())
-        // Shuffle the suggestions so we do not always serve Spotify's first results.
         val language = runCatching { com.varuna.rustify.platform.defaultLanguage() }.getOrDefault("en")
-        val moodQuery = if (language.startsWith("ru")) mood.russianQuery else mood.query
-        val suggestions = runCatching { DjMoodTracks.of(repo, moodQuery) }
-            .getOrDefault(emptyList()).shuffled()
+        // Spotify's editorial playlists are strongest with their canonical English names. The other
+        // catalogues receive a query in the user's language instead of silently switching to English.
+        val moodQuery = djCatalogMoodQuery(language, musicCatalog, mood.query, mood.russianQuery)
 
-        // Without Spotify audio features (API unavailable), we classify the cached favorites by artist
-        // overlap with the mood: a favorite "belongs to this mood" if it shares an artist with the
-        // mood's suggestions (+ a search for the mood's artists). A robust approximation that still
-        // draws on the real favorites list.
+        // The preferred catalogue is tried first, but the other connected catalogues are not
+        // ignored: a rate limit, network error or empty search on one provider must not leave the
+        // DJ silent. Every provider is isolated so one failure cannot cancel the other searches.
+        val catalogOrder = djCatalogSearchOrder(musicCatalog)
+        val favs = buildList {
+            for (catalog in catalogOrder) {
+                val tracks = when (catalog) {
+                    "ytm" -> runCatching { ytmRepo?.allFavorites?.map { it.toFullTrack() } ?: emptyList() }.getOrDefault(emptyList())
+                    "yandex" -> runCatching { yandexRepo?.likedTracks()?.map { it.toFullTrack() } ?: emptyList() }.getOrDefault(emptyList())
+                    else -> runCatching { favoritesProvider?.invoke() ?: emptyList() }.getOrDefault(emptyList())
+                }
+                addAll(tracks)
+            }
+        }.filter { it.id != null && it.name.isNotBlank() }
+            .distinctBy { it.id }
+            .distinctBy { trackIdentity(it) }
+
+        val suggestions = buildList {
+            for (catalog in catalogOrder) {
+                val query = djCatalogMoodQuery(language, catalog, mood.query, mood.russianQuery)
+                val tracks = when (catalog) {
+                    "ytm" -> runCatching { ytmRepo?.search(query)?.tracks?.map { it.toFullTrack() } ?: emptyList() }
+                        .getOrDefault(emptyList())
+                    "yandex" -> runCatching { yandexRepo?.search(query)?.map { it.toFullTrack() } ?: emptyList() }
+                        .getOrDefault(emptyList())
+                    else -> runCatching { DjMoodTracks.of(repo, query) }.getOrDefault(emptyList())
+                }
+                addAll(tracks)
+            }
+        }.filter { it.id != null && it.name.isNotBlank() }
+            .distinctBy { it.id }
+            // Prefer the selected catalogue's copy when the same recording exists in more than one.
+            .distinctBy { trackIdentity(it) }
+            .shuffled()
+
+        // Match favourites to the mood using artists from all successful catalogue searches.
         val moodArtists = HashSet<String>()
         suggestions.forEach { t -> t.artists.forEach { a -> moodArtists.add(norm(a.name)) } }
-        runCatching { repo.searchArtists(moodQuery, limit = 5).items }.getOrNull()
-            ?.forEach { moodArtists.add(norm(it.name)) }
         val favForMood = favs.filter { fav -> fav.artists.any { norm(it.name) in moodArtists } }
 
         // Metadata-vector ranking (DjVectors): orders favorites by cosine similarity to the mood's
@@ -234,6 +293,8 @@ object DjAutoController {
         // First avoiding repeats; if the library is small and runs dry, retry without avoiding them.
         return pick(avoidRecent = true).ifEmpty { pick(avoidRecent = false) }
     }
+
+    private fun trackIdentity(track: FullTrack): String = djTrackIdentity(track)
 
     private fun norm(s: String): String = s.trim().lowercase()
 

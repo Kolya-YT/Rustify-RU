@@ -110,8 +110,13 @@ pub fn normalise(pasted: &str) -> Option<String> {
             .filter(|l| !l.starts_with('#') || l.starts_with("#HttpOnly_"))
             .filter_map(|l| {
                 let f: Vec<&str> = l.split('\t').collect();
-                (f.len() >= 7 && f[0].trim_start_matches("#HttpOnly_").ends_with("youtube.com"))
-                    .then(|| format!("{}={}", f[5].trim(), f[6].trim()))
+                if f.len() < 7 { return None; }
+                let domain = f[0].trim_start_matches("#HttpOnly_").trim_start_matches('.');
+                let name = f[5].trim();
+                let youtube_cookie = domain.ends_with("youtube.com");
+                let google_auth_cookie = name == "__Secure-3PAPISID" && domain.ends_with("google.com");
+                (youtube_cookie || google_auth_cookie)
+                    .then(|| format!("{}={}", name, f[6].trim()))
             })
             .collect::<Vec<_>>()
             .join("; ")
@@ -418,10 +423,25 @@ mod tests {
     #[test]
     fn a_cookie_is_read_however_it_was_pasted() {
         assert_eq!(normalise(&format!("Cookie: {COOKIE}")).as_deref(), Some(COOKIE));
-        let file = "# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t1\tSAPISID\tabc\n#HttpOnly_.youtube.com\tTRUE\t/\tTRUE\t1\tHSID\tb\n.example.com\tTRUE\t/\tTRUE\t1\tother\tno\n";
-        assert_eq!(normalise(file).as_deref(), Some("SAPISID=abc; HSID=b"));
+        let secure = "__Secure-3PAPISID=google-secret; SID=a; HSID=b";
+        assert_eq!(normalise(secure).as_deref(), Some(secure));
+        assert_eq!(sapisid(secure).as_deref(), Some("google-secret"));
+        let file = "# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t1\tSAPISID\tabc\n#HttpOnly_.youtube.com\tTRUE\t/\tTRUE\t1\tHSID\tb\n.google.com\tTRUE\t/\tTRUE\t1\t__Secure-3PAPISID\tsecure-google\n.example.com\tTRUE\t/\tTRUE\t1\tother\tno\n";
+        assert_eq!(normalise(file).as_deref(), Some("SAPISID=abc; HSID=b; __Secure-3PAPISID=secure-google"));
         assert_eq!(normalise("SID=a"), None, "without SAPISID nothing can be signed");
         assert_eq!(normalise("SAPISID=a\r\nX-Evil: 1"), None);
+    }
+
+    #[tokio::test]
+    async fn a_google_scoped_secure_cookie_can_sign_in() {
+        let _guard = mock::lock_and_reset();
+        mock::on_url("https://music.youtube.com/", HttpResponse::ok(PAGE));
+        mock::on_prefix("https://music.youtube.com/youtubei/v1/account/account_menu", HttpResponse::ok(MENU));
+
+        let who = sign_in::<MockEnv>("__Secure-3PAPISID=google-secret; SID=a").await.unwrap();
+        assert_eq!(who.name, "Someone");
+        assert!(is_signed_in());
+        sign_out();
     }
 
     #[test]
