@@ -7,7 +7,6 @@ import com.varuna.rustify.bridge.SpotifyRepository
 import com.varuna.rustify.bridge.TrackRef
 import com.varuna.rustify.bridge.YandexAccountSession
 import com.varuna.rustify.bridge.YandexMusicRepository
-import com.varuna.rustify.bridge.YtmAccountSession
 import com.varuna.rustify.bridge.YtMusicRepository
 import com.varuna.rustify.bridge.toFullTrack
 import com.varuna.rustify.metrics.ListeningTracker
@@ -44,6 +43,17 @@ interface MusicRecommendationProvider {
     suspend fun discover(language: String): List<FullTrack>
     suspend fun newReleases(): List<FullTrack> = emptyList()
 }
+
+private suspend fun <T> safely(timeoutMs: Long, block: suspend () -> T): T? =
+    withTimeoutOrNull(timeoutMs) {
+        try {
+            block()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+    }
 
 private fun languageQuery(language: String): String = when (language.substringBefore('-').lowercase()) {
     "ru" -> "русская музыка новые исполнители"
@@ -163,7 +173,7 @@ data class RecommendationSnapshot(
     val loading: Boolean = false
 )
 
-private data class RecommendationCandidate(
+data class RecommendationCandidate(
     val track: FullTrack,
     val fromFamiliarRadio: Boolean
 )
@@ -254,7 +264,7 @@ class HomeRecommendationEngine(
             targetVisible += PAGE_SIZE
             candidates.values.asSequence()
                 .map { it.track }
-                .filter { canonicalKey(it) !in expandedSeeds }
+                 .filter { track -> availableProviders.any { "${it.id}|${RecommendationRanker.canonicalKey(track)}" !in expandedSeeds }
                 .distinctBy(::canonicalKey)
                 .take(MAX_SEEDS)
                 .toList()
@@ -265,7 +275,7 @@ class HomeRecommendationEngine(
             active.forEach { provider ->
                 launch {
                     for (seed in seeds) {
-                        val key = "${provider.id}|${canonicalKey(seed)}"
+                        val key = "${provider.id}|${RecommendationRanker.canonicalKey(seed)}"
                         val shouldExpand = mutex.withLock { expandedSeeds.add(key) }
                         if (!shouldExpand) continue
                         val tracks = safely(PROVIDER_TIMEOUT_MS) { provider.similar(seed) }.orEmpty()
@@ -298,7 +308,7 @@ class HomeRecommendationEngine(
 
                 val favorites = safely(PROVIDER_TIMEOUT_MS) { provider.liked() }.orEmpty()
                 if (favorites.isNotEmpty()) {
-                    mutex.withLock { favorites.forEach { liked.putIfAbsent(canonicalKey(it), it) } }
+                    mutex.withLock { favorites.forEach { liked.putIfAbsent(RecommendationRanker.canonicalKey(it), it) } }
                     accept(favorites, fromFamiliarRadio = true, onUpdate = onUpdate)
                 }
 
@@ -336,7 +346,7 @@ class HomeRecommendationEngine(
         val updated = mutex.withLock {
             tracks.forEach { track ->
                 if (track.name.isBlank()) return@forEach
-                val key = canonicalKey(track)
+                val key = RecommendationRanker.canonicalKey(track)
                 val old = candidates[key]
                 candidates[key] = if (old == null) RecommendationCandidate(track, fromFamiliarRadio)
                 else old.copy(fromFamiliarRadio = old.fromFamiliarRadio || fromFamiliarRadio)
@@ -352,10 +362,10 @@ class HomeRecommendationEngine(
         val ranked = RecommendationRanker.rank(
             candidates.values.toList(), stats, recentlyShown, skippedIds, targetVisible + PAGE_SIZE
         )
-        val alreadyVisible = visible.mapTo(HashSet(), ::canonicalKey)
+        val alreadyVisible = visible.mapTo(HashSet(), RecommendationRanker::canonicalKey)
         ranked.forEach { track ->
             if (visible.size >= targetVisible) return
-            val key = canonicalKey(track)
+            val key = RecommendationRanker.canonicalKey(track)
             if (alreadyVisible.add(key)) {
                 visible += track
                 recentlyShown += key
@@ -390,7 +400,7 @@ class HomeRecommendationEngine(
                 visible.clear()
                 visible.addAll(cache.tracks.take(PAGE_SIZE))
                 recentlyShown.addAll(cache.recentlyShown.takeLast(MAX_RECENTLY_SHOWN))
-                recentlyShown.addAll(cache.tracks.map(::canonicalKey))
+                recentlyShown.addAll(cache.tracks.map(RecommendationRanker::canonicalKey))
             }
         }
     }
@@ -418,7 +428,7 @@ class HomeRecommendationEngine(
         val fromHistory = history.recent.take(12).map(::historyTrack)
         val fromTop = history.topTracks.take(8).map { row ->
             FullTrack(
-                id = row.key.takeIf { TrackRef.parse(it) != null },
+                id = row.key.takeIf { key -> (key.length == 22 && key.all { it.isLetterOrDigit() }) || key.startsWith("ytm:") || key.startsWith("ym:") },
                 name = row.name,
                 artists = row.subtitle.split(',').map { SimpleArtist(name = it.trim()) }.filter { it.name.isNotBlank() }
             )
@@ -438,7 +448,7 @@ class HomeRecommendationEngine(
 
     private fun isFamiliarSeed(track: FullTrack): Boolean {
         val key = canonicalKey(track)
-        return stats.recent.any { canonicalKey(historyTrack(it)) == key } ||
+        return stats.recent.any { RecommendationRanker.canonicalKey(historyTrack(it)) == key } ||
             track.artists.any { artist -> stats.topArtists.any { it.name.equals(artist.name, true) } }
     }
 
@@ -474,9 +484,7 @@ class HomeRecommendationEngine(
 }
 
 object RecommendationRanker {
-    fun canonicalKey(track: FullTrack): String = canonicalKey(track)
-
-    private fun canonicalKey(track: FullTrack): String {
+    fun canonicalKey(track: FullTrack): String {
         val isrc = track.isrc.trim().uppercase()
         if (isrc.isNotBlank()) return "isrc:$isrc"
         val title = fold(track.name)
@@ -507,16 +515,16 @@ object RecommendationRanker {
             val track = candidate.track
             val key = canonicalKey(track)
             val artist = fold(track.artists.firstOrNull()?.name.orEmpty())
-            val familiar = candidate.fromFamiliarRadio || track.id in historyIds ||
+            val familiar = candidate.fromFamiliarRadio || (track.id?.let { it in historyIds } == true) ||
                 track.artists.any { fold(it.name) in familiarArtists }
-            val skipped = track.id in skippedIds
-            val recent = key in recentlyShown || track.id in historyIds
+            val skipped = track.id?.let { it in skippedIds } == true
+            val recent = key in recentlyShown || (track.id?.let { it in historyIds } == true)
             val score = (if (familiar) 10.0 else 6.0) -
                 (if (skipped) 4.0 else 0.0) -
                 (if (recent) 1.8 else 0.0) +
                 (if (track.isrc.isNotBlank()) 0.25 else 0.0)
             Scored(candidate, familiar, score, artist)
-        }.sortedByDescending { it.score }
+        }.map { ScoredCandidate(it.candidate, it.familiar, it.score, it.artist) }.sortedByDescending { it.score }
         val familiar = scored.filter { it.familiar }.toMutableList()
         val novel = scored.filterNot { it.familiar }.toMutableList()
         val result = mutableListOf<FullTrack>()
@@ -544,14 +552,21 @@ object RecommendationRanker {
     ): Boolean {
         val candidate = candidates[canonicalKey(track)] ?: return false
         val historyArtists = (history.topArtists.map { it.name } + history.recent.flatMap { it.artistNames }).map(::fold)
-        return candidate.fromFamiliarRadio || track.artists.any { fold(it.name) in historyArtists }
+        val historyIds = history.recent.map { it.trackId }.toSet()
+        return candidate.fromFamiliarRadio || track.id?.let { it in historyIds } == true || track.artists.any { fold(it.name) in historyArtists }
     }
 
     private fun takeEligible(
         pool: MutableList<ScoredCandidate>,
         artistCounts: MutableMap<String, Int>,
         used: Set<String>
-    ): ScoredCandidate? = null
+    ): ScoredCandidate? {
+        val index = pool.indexOfFirst { candidate ->
+            canonicalKey(candidate.candidate.track) !in used &&
+                (candidate.artist.isBlank() || (artistCounts[candidate.artist] ?: 0) < 2)
+        }
+        return if (index >= 0) pool.removeAt(index) else null
+    }
 
     private data class ScoredCandidate(
         val candidate: RecommendationCandidate,
