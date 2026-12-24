@@ -57,6 +57,8 @@ class DesktopUpdateTest {
         assertTrue(DesktopUpdate.isNewer("5.8.3018", "5.8.3017"))
         assertFalse(DesktopUpdate.isNewer("5.8.3018", "5.8.3018"))
         assertFalse(DesktopUpdate.isNewer("5.8.3017", "5.8.3018"))
+        assertFalse(DesktopUpdate.isNewer("v5.8.3b-build.18", "5.8.3018"))
+        assertTrue(DesktopUpdate.isNewer("v5.8.3b-build.19", "5.8.3018"))
         assertFalse(DesktopUpdate.isNewer("v4.9.9", "5.0.0"))
         assertFalse(DesktopUpdate.isNewer("v5.0.1", ""))
     }
