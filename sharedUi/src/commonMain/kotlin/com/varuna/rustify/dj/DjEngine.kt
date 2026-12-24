@@ -5,6 +5,7 @@ import com.varuna.rustify.bridge.SpotifyRepository
 import com.varuna.rustify.bridge.YtMusicRepository
 import com.varuna.rustify.bridge.YandexMusicRepository
 import com.varuna.rustify.ui.AppPlatform
+import kotlinx.coroutines.CancellationException
 
 /**
  * DJ engine. Orchestrates the full flow:
@@ -26,7 +27,9 @@ class DjEngine(
     private val localProvider: () -> DjProvider,
     private val ytmRepo: YtMusicRepository? = null,
     private val yandexRepo: YandexMusicRepository? = null,
-    private val musicCatalog: String = "spotify"
+    private val musicCatalog: String = "spotify",
+    /** Optional deterministic provider for background recommendation jobs; the screen keeps its configured provider. */
+    private val providerOverride: DjProvider? = null
 ) {
     data class Result(val intro: String, val tracks: List<FullTrack>)
 
@@ -99,9 +102,38 @@ class DjEngine(
         val catalog = yandexRepo ?: return emptyList()
         val queries = seeds.map { it.value }.distinct().filter { it.isNotBlank() }
         val found = LinkedHashMap<String, FullTrack>()
+
+        // A failed search for one seed must not cancel the whole DJ session. This matters especially
+        // for Yandex: its private catalogue API can rate-limit individual requests while the account
+        // itself remains connected.
         for (query in queries) {
             if (found.size >= targetCount * 2) break
-            catalog.search(query).forEach { track ->
+            val matches = try {
+                catalog.search(query)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                emptyList()
+            }
+            matches.forEach { track ->
+                val full = track.toFullTrack()
+                full.id?.let { id -> if (id !in found) found[id] = full }
+            }
+        }
+
+        // A brand-new Yandex account has no listening history yet, so the heuristic may have no
+        // seeds at all. In that case use the user's liked tracks as the starting point for automix.
+        // Do not do this after a specific request: an empty mood/search result must stay empty rather
+        // than unexpectedly playing unrelated favourites.
+        if (found.isEmpty() && seeds.isEmpty()) {
+            val liked = try {
+                catalog.likedTracks()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                emptyList()
+            }
+            liked.asReversed().forEach { track ->
                 val full = track.toFullTrack()
                 full.id?.let { id -> if (id !in found) found[id] = full }
             }
@@ -109,7 +141,7 @@ class DjEngine(
         return found.values.toList()
     }
 
-    private fun providerFor(): DjProvider = when (DjSettings.mode(platform)) {
+    private fun providerFor(): DjProvider = providerOverride ?: when (DjSettings.mode(platform)) {
         DjMode.HEURISTIC -> HeuristicDjProvider()
         DjMode.LOCAL -> localProvider()
         DjMode.API -> ApiDjProvider(
@@ -197,6 +229,15 @@ class DjEngine(
         // Primary signal: radio of the best seed (≈50 similar tracks).
         radioSeedTrackId?.let { id ->
             runCatching { add(repo.getTrackRadio(id)) }
+        }
+
+        // A new Spotify account may have no listening history yet. For an empty automix only,
+        // use saved tracks as its seed instead of returning an empty queue.
+        if (pool.isEmpty() && seeds.isEmpty()) {
+            val liked = repo.likedTracks.toList().ifEmpty {
+                runCatching { repo.getSavedTracks(limit = 50).items }.getOrDefault(emptyList())
+            }
+            add(liked)
         }
 
         // Reinforcement when there are few: related artists of the first artist seed.

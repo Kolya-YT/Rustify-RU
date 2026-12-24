@@ -35,9 +35,25 @@ class HeuristicDjProvider : DjProvider {
         val discovery = req.containsAny("descubr", "discover", "nuevo", "new music", "sorpr", "surprise")
         val familiar = req.containsAny("conocid", "familiar", "favorit", "lo de siempre", "my favor")
 
-        if (discovery && context.topArtists.isNotEmpty()) {
+        if (discovery) {
+            // The app language is a soft discovery preference, not a hard filter. For Russian UI,
+            // add a Russian-language catalogue seed alongside the user's recent artists.
             context.topArtists.take(3).forEach { seeds += DjSeed(DjSeed.Type.ARTIST, it) }
-            introParts += l("Buscando cosas nuevas para ti", "Digging up something new for you")
+            val languageSeed = when {
+                context.language.startsWith("ru") -> "русская музыка"
+                context.language.startsWith("es") -> "música en español"
+                context.language.startsWith("ja") -> "日本の音楽"
+                context.language.startsWith("en") -> "English music"
+                else -> null
+            }
+            languageSeed?.let { seeds += DjSeed(DjSeed.Type.MOOD, it) }
+            if (seeds.isNotEmpty()) {
+                introParts += when {
+                    context.language.startsWith("ru") -> "Ищу новые треки в твоём вкусе"
+                    es -> "Buscando música nueva para ti"
+                    else -> "Digging up something new for you"
+                }
+            }
         }
         if (familiar) {
             context.topTracks.take(3).forEach { seeds += DjSeed(DjSeed.Type.TRACK, it) }

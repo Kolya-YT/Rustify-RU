@@ -1,6 +1,5 @@
 package com.varuna.rustify.ui
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -45,6 +44,7 @@ import com.varuna.rustify.ui.components.SpotifyLikeButton
 import com.varuna.rustify.util.bouncingMarquee
 import kotlinx.coroutines.launch
 import com.varuna.rustify.ui.resources.*
+import com.varuna.rustify.ui.theme.liquidGlass
 
 @Composable
 fun MiniPlayer(
@@ -69,8 +69,7 @@ fun MiniPlayer(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 8.dp, vertical = 4.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(Color(0xFF2A2A2A))
+            .liquidGlass(RoundedCornerShape(14.dp))
             .clickable { onClick() }
     ) {
         // Thin progress indicator at the top

@@ -45,6 +45,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,6 +63,7 @@ import com.varuna.rustify.ui.resources.*
 import com.varuna.rustify.bridge.BrowseSection
 import com.varuna.rustify.bridge.BrowseSectionItem
 import com.varuna.rustify.ui.components.PlaylistItemCard
+import com.varuna.rustify.dj.HomeMix
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -94,10 +96,14 @@ fun HomeScreen(
     publicSections: List<BrowseSection> = emptyList(),
     /** What the history offers again; nothing on a fresh install. */
     again: com.varuna.rustify.bridge.ListenAgain = com.varuna.rustify.bridge.ListenAgain(),
-    againActions: HomeAgainActions? = null
+    againActions: HomeAgainActions? = null,
+    recommendationMixes: List<HomeMix> = emptyList(),
+    recommendationsLoading: Boolean = false,
+    onPlayMix: (List<com.varuna.rustify.bridge.FullTrack>) -> Unit = {}
 ) {
     val darkBackground = Color(0xFF121212)
     val gradientColor = Color(0xFF2E2E2E)
+    var selectedRecommendationSource by rememberSaveable { mutableStateOf("all") }
 
     Box(modifier = modifier.fillMaxSize().background(darkBackground)) {
         // Aesthetic Top Gradient Background
@@ -281,6 +287,18 @@ fun HomeScreen(
                     }
                 }
 
+                if (recommendationMixes.isNotEmpty() || recommendationsLoading) {
+                    item(key = "personal-mixes") {
+                        HomeMixesRow(
+                            mixes = recommendationMixes,
+                            loading = recommendationsLoading,
+                            selectedSource = selectedRecommendationSource,
+                            onSourceChange = { selectedRecommendationSource = it },
+                            onPlay = onPlayMix
+                        )
+                    }
+                }
+
                 if (againActions != null) {
                     item(key = "quick-access") { QuickAccess(again.shortcuts, againActions) }
                 }
@@ -302,16 +320,17 @@ fun HomeScreen(
                     item(key = "listen-again") { ListenAgainRow(again.songs, againActions) }
                 }
 
+                val showSpotifyRecommendations = selectedRecommendationSource == "all" || selectedRecommendationSource == "spotify"
                 when {
-                    !isSignedIn -> item {
+                    showSpotifyRecommendations && !isSignedIn -> item {
                         SignInCard(sessionExpired = sessionExpired, onSignIn = onSignIn)
                     }
-                    browseSections == null && isRunning -> item {
+                    showSpotifyRecommendations && browseSections == null && isRunning -> item {
                         Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
                             CircularProgressIndicator(color = Color(0xFF1DB954))
                         }
                     }
-                    errorMessage != null -> item {
+                    showSpotifyRecommendations && errorMessage != null -> item {
                         // A notice, not the screen: what is cached below and everything above it
                         // (the menu, settings, what you were in the middle of) stays usable.
                         OfflineNotice(
@@ -322,13 +341,13 @@ fun HomeScreen(
                     }
                 }
 
-                if (!isSignedIn) {
+                if (showSpotifyRecommendations && !isSignedIn) {
                     items(publicSections) { section ->
                         BrowseSectionView(section = section, onItemClick = onItemClick)
                     }
                 }
 
-                browseSections?.takeIf { isSignedIn }?.let { sections ->
+                browseSections?.takeIf { isSignedIn && showSpotifyRecommendations }?.let { sections ->
                     items(sections) { section ->
                         BrowseSectionView(
                             section = section,

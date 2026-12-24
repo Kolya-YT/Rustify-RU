@@ -61,6 +61,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import org.jetbrains.compose.resources.stringResource
@@ -74,6 +75,7 @@ import com.varuna.rustify.bridge.SpotifyImage
 import com.varuna.rustify.bridge.SpotifyRepository
 import com.varuna.rustify.bridge.TrackFavorites
 import com.varuna.rustify.bridge.YtMusicRepository
+import com.varuna.rustify.bridge.YtmAccountSession
 import com.varuna.rustify.bridge.YandexMusicRepository
 import com.varuna.rustify.bridge.YandexAccountSession
 import com.varuna.rustify.bridge.effectiveCoverUrl
@@ -95,6 +97,7 @@ import com.varuna.rustify.ui.screens.YtMusicLocalPlaylistScreen
 import com.varuna.rustify.ui.screens.YtMusicPlaylistScreen
 import com.varuna.rustify.ui.screens.YtMusicSearchScreen
 import com.varuna.rustify.ui.theme.RustifyTheme
+import com.varuna.rustify.ui.theme.liquidGlass
 import com.varuna.rustify.util.LinkTarget
 import com.varuna.rustify.util.canonicalUrl
 import com.varuna.rustify.util.deepLinkToken
@@ -102,6 +105,7 @@ import com.varuna.rustify.util.bouncingMarquee
 import kotlinx.coroutines.launch
 import com.varuna.rustify.Screen
 import com.varuna.rustify.bridge.toFullTrack
+import com.varuna.rustify.dj.HomeMixesRepository
 import com.varuna.rustify.homeError
 import com.varuna.rustify.navigateDeepLink
 import com.varuna.rustify.resumeListening
@@ -153,6 +157,9 @@ fun RustifyApp(
     var sessionExpired by remember { mutableStateOf(false) }
     var showWebView by remember { mutableStateOf(false) }
     var browseSections by remember { mutableStateOf<List<BrowseSection>?>(null) }
+    var recommendationMixes by remember { mutableStateOf<List<com.varuna.rustify.dj.HomeMix>>(emptyList()) }
+    var recommendationsLoading by remember { mutableStateOf(false) }
+    var recommendationRefresh by remember { mutableStateOf(0) }
     // What you were in the middle of. Refreshed whenever Home becomes visible, because it changes
     // while you are elsewhere in the app — playing something is what updates it.
     var continueListening by remember {
@@ -355,6 +362,11 @@ fun RustifyApp(
 
 
     Scaffold(
+        modifier = Modifier.background(
+            Brush.linearGradient(
+                colors = listOf(Color(0xFF0C111C), Color(0xFF151922), Color(0xFF10251D))
+            )
+        ),
         bottomBar = {
             if (isTravelScreen) return@Scaffold // Travel draws its own miniplayer over the map.
             Column(modifier = Modifier.fillMaxWidth()) {
@@ -390,7 +402,8 @@ fun RustifyApp(
                 }
                 if (isBottomNavScreen && !isLandscape) {
                     NavigationBar(
-                        containerColor = Color(0xFF121212),
+                        modifier = Modifier.liquidGlass(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)),
+                        containerColor = Color.Transparent,
                         contentColor = Color(0xFF1DB954)
                     ) {
                         NavigationBarItem(
@@ -466,7 +479,7 @@ fun RustifyApp(
                 }
             }
         },
-        containerColor = Color(0xFF121212),
+        containerColor = Color.Transparent,
         contentWindowInsets = if (isLandscape || isTravelScreen) WindowInsets(0, 0, 0, 0) else ScaffoldDefaults.contentWindowInsets
     ) { paddingValues ->
         val contentModifier = if (isLandscape) {
@@ -514,6 +527,22 @@ fun RustifyApp(
                         LaunchedEffect(currentScreen) {
                             continueListening = com.varuna.rustify.bridge.ContinueListening.list()
                         }
+                        LaunchedEffect(currentScreen, isLoggedIn, YtmAccountSession.isConnected, YandexAccountSession.isConnected, recommendationRefresh) {
+                            recommendationsLoading = true
+                            try {
+                                recommendationMixes = HomeMixesRepository.load(
+                                    platform = platform,
+                                    spotify = spotifyRepo,
+                                    ytm = ytmRepo,
+                                    yandex = yandexRepo,
+                                    spotifyConnected = isLoggedIn,
+                                    nowPlaying = currentTrack,
+                                    queue = playerState.queue
+                                )
+                            } finally {
+                                recommendationsLoading = false
+                            }
+                        }
                         LaunchedEffect(currentScreen) {
                             runCatching {
                                 com.varuna.rustify.metrics.ListeningTracker.migrateLegacyFile(platform)
@@ -540,6 +569,7 @@ fun RustifyApp(
                             sessionExpired = sessionExpired,
                             onSignIn = { showWebView = true },
                             onRetry = {
+                                recommendationRefresh++
                                 if (!isLoggedIn) {
                                     coroutineScope.launch { publicSections = com.varuna.rustify.bridge.PublicHome.sections(platform, spotifyRepo, refresh = true) }
                                     return@HomeScreen
@@ -588,6 +618,9 @@ fun RustifyApp(
                                 navigationStack.add(Screen.WebPlayer)
                             },
                             again = listenAgain,
+                            recommendationMixes = recommendationMixes,
+                            recommendationsLoading = recommendationsLoading,
+                            onPlayMix = { tracks -> audioPlayerService.loadPlaylist(tracks, 0) },
                             againActions = com.varuna.rustify.ui.screens.HomeAgainActions(
                                 onPlay = { songs, index -> audioPlayerService.loadPlaylist(songs.map { it.toFullTrack() }, index) },
                                 onOpen = { s ->
@@ -846,8 +879,13 @@ fun RustifyApp(
                 is Screen.NewReleases -> {
                     NewReleasesScreen(
                         spotifyRepo = spotifyRepo,
+                        spotifyConnected = isLoggedIn,
+                        ytmRepo = ytmRepo,
+                        yandexRepo = yandexRepo,
                         onBackClick = { navigationStack.removeAt(navigationStack.lastIndex) },
-                        onAlbumClick = { id, name, images -> navigationStack.add(Screen.AlbumDetail(id, name, images)) }
+                        onAlbumClick = { id, name, images -> navigationStack.add(Screen.AlbumDetail(id, name, images)) },
+                        onYtmAlbumClick = { id, name -> navigationStack.add(Screen.YtmAlbumDetail(id, name)) },
+                        onPlayTracks = { tracks, index -> audioPlayerService.loadPlaylist(tracks, index) }
                     )
                 }
                 is Screen.YtmSearch -> {
@@ -998,9 +1036,9 @@ fun RustifyApp(
         if (isLandscape && isBottomNavScreen) {
             Row(modifier = contentModifier) {
                 NavigationRail(
-                    containerColor = Color(0xFF121212),
+                    modifier = Modifier.fillMaxHeight().liquidGlass(RoundedCornerShape(topEnd = 22.dp, bottomEnd = 22.dp)),
+                    containerColor = Color.Transparent,
                     contentColor = Color(0xFF1DB954),
-                    modifier = Modifier.fillMaxHeight(),
                     windowInsets = WindowInsets(0, 0, 0, 0)
                 ) {
                     Spacer(modifier = Modifier.weight(1f))

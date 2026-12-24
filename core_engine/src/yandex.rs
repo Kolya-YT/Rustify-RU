@@ -336,6 +336,43 @@ pub async fn like<E: Env>(track_id: &str, liked: bool) -> Result<(), YandexError
     Ok(())
 }
 
+fn new_release_album_ids(response: &Value) -> Result<Vec<String>, YandexError> {
+    let ids = response["result"]["newReleases"].as_array()
+        .ok_or_else(|| YandexError::InvalidResponse("new-releases landing contained no album ids".into()))?;
+    Ok(ids.iter().map(value_id).filter(|id| !id.is_empty()).collect())
+}
+
+fn album_tracks_from_response(response: &Value) -> Vec<YandexTrack> {
+    response["result"]["volumes"].as_array().into_iter().flatten()
+        .filter_map(Value::as_array).flatten().filter_map(map_track).collect()
+}
+
+/// The account-aware new-releases shelf from Yandex Music's landing page.
+/// Album ids are expanded through /albums/{id}/with-tracks so the result can be played as a mix.
+pub async fn new_releases<E: Env>() -> Result<YandexSearchResults, YandexError> {
+    let access_token = token()?;
+    let landing = get::<E>("/landing3/new-releases", &access_token).await?;
+    let album_ids = new_release_album_ids(&landing)?;
+    let mut tracks = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+
+    // Keep the Home request bounded. Each album expansion is a separate API request and a
+    // partial shelf is still useful if one release disappears or is unavailable.
+    for id in album_ids.iter().take(4) {
+        let album = match get::<E>(&format!("/albums/{}/with-tracks", urlencoding::encode(id)), &access_token).await {
+            Ok(album) => album,
+            Err(YandexError::NotAuthenticated) => return Err(YandexError::NotAuthenticated),
+            Err(_) => continue,
+        };
+        for track in album_tracks_from_response(&album) {
+            if seen.insert(track.id.clone()) {
+                tracks.push(track);
+            }
+        }
+    }
+    Ok(YandexSearchResults { tracks })
+}
+
 pub async fn search<E: Env>(query: &str) -> Result<YandexSearchResults, YandexError> {
     let access_token = token()?;
     let mut params = form_urlencoded::Serializer::new(String::new());
@@ -400,6 +437,24 @@ pub async fn stream<E: Env>(id: &str) -> Result<YandexStream, YandexError> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn new_release_landing_keeps_only_valid_album_ids() {
+        let response = json!({"result": {"newReleases": [123, "456", null, ""]}});
+        assert_eq!(new_release_album_ids(&response).unwrap(), vec!["123", "456"]);
+    }
+
+    #[test]
+    fn new_release_album_tracks_are_flattened_and_mapped() {
+        let response = json!({"result": {"volumes": [[
+            {"id": 12, "title": "New track", "artists": [{"name": "Artist"}], "albums": [{"id": 34, "title": "New album"}]}
+        ], []]}});
+        let tracks = album_tracks_from_response(&response);
+        assert_eq!(tracks.len(), 1);
+        assert_eq!(tracks[0].id, "12");
+        assert_eq!(tracks[0].title, "New track");
+        assert_eq!(tracks[0].album_id, "34");
+    }
 
     #[test]
     fn track_mapping_keeps_yandex_identity_and_metadata() {

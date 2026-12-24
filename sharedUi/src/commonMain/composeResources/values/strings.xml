@@ -747,6 +747,7 @@
     <string name="sleep_timer_off">Turn off timer</string>
     <string name="settings_equalizer">Equalizer</string>
     <string name="settings_equalizer_unavailable">Play something first: the equalizer attaches to the player.</string>
+    <string name="new_releases_connect_service">Connect Spotify, YouTube Music or Yandex Music to see new releases.</string>
     <string name="new_releases_signed_out">New releases follow the artists you follow on Spotify. Connect Spotify to see them.</string>
     <string name="new_releases_empty">Nothing new from the artists you follow.</string>
     <string name="track_menu_credits">Credits</string>
@@ -1046,4 +1047,14 @@
     <string name="jam_leaving">Leaving room…</string>
     <string name="jam_host_participant">%1$s · host</string>
     <string name="jam_error">Room error: %1$s</string>
+
+    <string name="home_mixes_title">Mixes for you</string>
+    <string name="home_mix_filter_all">All</string>
+    <string name="home_mix_filter_spotify">Spotify</string>
+    <string name="home_mix_filter_ytm">YouTube Music</string>
+    <string name="home_mix_filter_yandex">Yandex Music</string>
+    <string name="home_mix_description">%1$s · based on your recent listening</string>
+    <string name="home_mix_tracks">%1$d tracks</string>
+    <string name="home_mix_loading">Preparing your mix…</string>
+    <string name="home_mix_new_releases_description">%1$s · new releases</string>
 </resources>

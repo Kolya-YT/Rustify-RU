@@ -735,6 +735,7 @@
     <string name="sleep_timer_off">タイマーを解除</string>
     <string name="settings_equalizer">イコライザー</string>
     <string name="settings_equalizer_unavailable">まず何か再生してください。イコライザーはプレーヤーに接続されます。</string>
+    <string name="new_releases_connect_service">新着を表示するには Spotify、YouTube Music、または Yandex Music を接続してください。</string>
     <string name="new_releases_signed_out">新着は Spotify でフォローしているアーティストから表示されます。Spotify を接続してください。</string>
     <string name="new_releases_empty">フォロー中のアーティストの新着はありません。</string>
     <string name="track_menu_credits">クレジット</string>
@@ -1029,4 +1030,14 @@
     <string name="ytm_home_load_failed">YouTube Music から応答がありません。接続を確認してもう一度お試しください。</string>
     <string name="ytm_home_back">ホームに戻る</string>
     <string name="ytm_home_refresh">更新</string>
+
+    <string name="home_mixes_title">あなたへのミックス</string>
+    <string name="home_mix_filter_all">すべて</string>
+    <string name="home_mix_filter_spotify">Spotify</string>
+    <string name="home_mix_filter_ytm">YouTube Music</string>
+    <string name="home_mix_filter_yandex">Yandex Music</string>
+    <string name="home_mix_description">%1$s · 最近の再生履歴に基づく</string>
+    <string name="home_mix_tracks">%1$d 曲</string>
+    <string name="home_mix_loading">ミックスを準備中…</string>
+    <string name="home_mix_new_releases_description">%1$s · 新作</string>
 </resources>
