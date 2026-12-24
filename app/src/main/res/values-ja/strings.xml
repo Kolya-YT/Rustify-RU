@@ -228,9 +228,6 @@
     <string name="dj_auto_stop">DJを停止</string>
     <string name="dj_auto_now">再生中: %1$s</string>
     <string name="dj_auto_preparing">セッションを準備中…</string>
-    <string name="dj_mic">DJに話しかける</string>
-    <string name="dj_mic_unavailable">この端末では音声認識を利用できません</string>
-    <string name="dj_mic_permission">DJに話しかけるにはマイクの権限が必要です</string>
     <string name="settings_dj_provider">AIプロバイダー</string>
     <string name="settings_dj_add_provider">カスタムプロバイダーを追加</string>
     <string name="settings_dj_remove">削除</string>
