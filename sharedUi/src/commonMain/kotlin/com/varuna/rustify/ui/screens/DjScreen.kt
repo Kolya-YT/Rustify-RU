@@ -176,6 +176,7 @@ fun DjScreen(
             languageTag = voiceLang,
             onResult = { phrase ->
                 when (val command = DjVoiceCommands.parse(phrase)) {
+                    DjVoiceCommand.WakeUp -> services.djVoice.speak("Слушаю.")
                     DjVoiceCommand.Play -> { player.play(); services.djVoice.speak(DjPhrases.commandResponse(voiceLang, "play")) }
                     DjVoiceCommand.Pause -> { player.pause(); services.djVoice.speak(DjPhrases.commandResponse(voiceLang, "pause")) }
                     DjVoiceCommand.Next -> { if (DjAutoController.isActive) DjAutoController.next() else player.skipToNext(); services.djVoice.speak(DjPhrases.commandResponse(voiceLang, "next")) }
