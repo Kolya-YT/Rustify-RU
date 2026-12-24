@@ -507,7 +507,15 @@ mod home_tests {
 
     #[test]
     fn radio_batches_deduplicate_the_same_video_across_seeds() {
-        let track = YtmTrack { video_id: "same-video".into(), title: "Same".into(), ..Default::default() };
+        let track = YtmTrack {
+            video_id: "same-video".into(),
+            title: "Same".into(),
+            artists: vec![],
+            album_id: None,
+            duration_sec: 0,
+            thumbnail_url: String::new(),
+            is_explicit: false,
+        };
         let unique = unique_radio_tracks(vec![vec![track.clone()], vec![track]]);
         assert_eq!(unique.len(), 1);
         assert_eq!(unique[0].video_id, "same-video");
