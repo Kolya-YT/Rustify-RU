@@ -72,9 +72,12 @@ object YandexAccountSession {
 
             deviceAuthJob = scope.launch {
                 try {
-                    val expiresAt = System.currentTimeMillis() + code.expiresIn.coerceAtLeast(1) * 1_000L
-                    while (System.currentTimeMillis() < expiresAt) {
-                        delay(code.interval.coerceAtLeast(1) * 1_000L)
+                    var remainingSeconds = code.expiresIn.coerceAtLeast(1)
+                    val pollInterval = code.interval.coerceAtLeast(1)
+                    while (remainingSeconds > 0) {
+                        val waitSeconds = pollInterval.coerceAtMost(remainingSeconds)
+                        delay(waitSeconds * 1_000L)
+                        remainingSeconds -= waitSeconds
                         val result = CoreRequests.ymDeviceAuthPoll(code.deviceCode)
                         if (!result.pending && result.accessToken.isNotBlank()) {
                             deviceCode = null
