@@ -44,6 +44,7 @@ pub const METHODS: &[&str] = &[
     "ymStream",
     "ymLike",
     "ymLikedTracks",
+    "ymLikedLibrary",
 ];
 
 fn arg<T: DeserializeOwned>(args: &Value, key: &str) -> Result<T, String> {
@@ -139,6 +140,7 @@ fn run(method: &str, args: &Value) -> Result<String, String> {
         "ymStream" => serialize_result(rt.block_on(yandex::stream::<Real>(&arg::<String>(args, "id")?))),
         "ymLike" => done(rt.block_on(yandex::like::<Real>(&arg::<String>(args, "trackId")?, arg::<bool>(args, "liked")?))),
         "ymLikedTracks" => serialize_result(rt.block_on(yandex::liked_track_ids::<Real>())),
+        "ymLikedLibrary" => serialize_result(rt.block_on(yandex::liked_tracks::<Real>())),
         _ => return Err(format!("unknown method: {method}")),
     })
 }
@@ -151,7 +153,7 @@ mod tests {
     fn a_missing_argument_says_which_and_never_panics() {
         for method in METHODS {
             // The ones that would touch the network or the disk need arguments first, or a session.
-            if matches!(*method, "devicesLeave" | "devicesPoll" | "ytmSignOut" | "ymSignOut" | "ymLikedTracks") {
+            if matches!(*method, "devicesLeave" | "devicesPoll" | "ytmSignOut" | "ymSignOut" | "ymLikedTracks" | "ymLikedLibrary") {
                 continue;
             }
             let answer: Value = serde_json::from_str(&answer(method, &json!({})).unwrap()).unwrap();
