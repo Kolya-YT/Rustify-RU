@@ -336,6 +336,37 @@ pub async fn like<E: Env>(track_id: &str, liked: bool) -> Result<(), YandexError
     Ok(())
 }
 
+/// The account-aware new-releases shelf from Yandex Music's landing page.
+/// Album ids are expanded through /albums/{id}/with-tracks so the result can be played as a mix.
+pub async fn new_releases<E: Env>() -> Result<YandexSearchResults, YandexError> {
+    let access_token = token()?;
+    let landing = get::<E>("/landing3/new-releases", &access_token).await?;
+    let album_ids = landing["result"]["newReleases"].as_array()
+        .ok_or_else(|| YandexError::InvalidResponse("new-releases landing contained no album ids".into()))?;
+    let mut tracks = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+
+    // Keep the Home request bounded. Each album expansion is a separate API request and a
+    // partial shelf is still useful if one release disappears or is unavailable.
+    for album_id in album_ids.iter().take(6) {
+        let id = value_id(album_id);
+        if id.is_empty() { continue; }
+        let album = match get::<E>(&format!("/albums/{}/with-tracks", urlencoding::encode(&id)), &access_token).await {
+            Ok(album) => album,
+            Err(YandexError::Status(401, message)) => return Err(YandexError::Status(401, message)),
+            Err(_) => continue,
+        };
+        if let Some(volumes) = album["result"]["volumes"].as_array() {
+            for track in volumes.iter().filter_map(Value::as_array).flatten().filter_map(map_track) {
+                if seen.insert(track.id.clone()) {
+                    tracks.push(track);
+                }
+            }
+        }
+    }
+    Ok(YandexSearchResults { tracks })
+}
+
 pub async fn search<E: Env>(query: &str) -> Result<YandexSearchResults, YandexError> {
     let access_token = token()?;
     let mut params = form_urlencoded::Serializer::new(String::new());
