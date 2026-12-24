@@ -56,6 +56,7 @@ import com.varuna.rustify.bridge.YtmAlbumSlim
 import com.varuna.rustify.bridge.YtMusicRepository
 import com.varuna.rustify.bridge.toFullTrack
 import com.varuna.rustify.ui.resources.*
+import com.varuna.rustify.ui.theme.liquidGlass
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -298,7 +299,12 @@ private fun ReleaseAlbumCard(
     source: String,
     onClick: () -> Unit
 ) {
-    Column(modifier = Modifier.clickable(onClick = onClick)) {
+    Column(
+        modifier = Modifier.fillMaxWidth()
+            .liquidGlass(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(8.dp)
+    ) {
         Box(
             modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(10.dp))
         ) {
