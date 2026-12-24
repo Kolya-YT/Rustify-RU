@@ -4,6 +4,11 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -16,6 +21,9 @@ import com.varuna.rustify.bridge.FullTrack
 import com.varuna.rustify.bridge.YandexAccountSession
 import com.varuna.rustify.bridge.YandexMusicRepository
 import com.varuna.rustify.bridge.YandexTrack
+import com.varuna.rustify.bridge.TrackFavorites
+import com.varuna.rustify.ui.LocalAppPlatform
+import kotlinx.coroutines.launch
 import com.varuna.rustify.ui.resources.Res
 import com.varuna.rustify.ui.resources.yandex_not_connected
 import com.varuna.rustify.ui.resources.yandex_search_empty
@@ -27,6 +35,8 @@ import org.jetbrains.compose.resources.stringResource
  var loading by remember { mutableStateOf(false) }
  var error by remember { mutableStateOf<String?>(null) }
  val query=searchQuery.trim()
+ val platform=LocalAppPlatform.current
+ val scope=rememberCoroutineScope()
  LaunchedEffect(query,YandexAccountSession.account) {
   tracks=emptyList();error=null
   if(!YandexAccountSession.isConnected){loading=false;return@LaunchedEffect}
@@ -49,6 +59,9 @@ import org.jetbrains.compose.resources.stringResource
      Column(Modifier.weight(1f)){
       Text(track.title,color=if(full.id==currentTrackId)Color(0xFF1DB954)else Color.White,maxLines=1)
       Text(track.artists.joinToString{it.name},color=Color.Gray,fontSize=12.sp,maxLines=1)
+     }
+     IconButton(onClick={scope.launch{TrackFavorites.toggle(platform.filesDir,full)}}) {
+      Icon(if(TrackFavorites.isSaved(platform.filesDir,full)) Icons.Default.Favorite else Icons.Default.FavoriteBorder,contentDescription="В избранное",tint=if(TrackFavorites.isSaved(platform.filesDir,full)) Color(0xFF1DB954) else Color.Gray)
      }
     }
    }
