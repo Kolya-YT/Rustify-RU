@@ -71,7 +71,7 @@ object HomeMixesRepository {
             musicCatalog = source,
             providerOverride = HeuristicDjProvider()
         )
-        val result = engine.run(request = "", nowPlaying = nowPlaying, queue = queue, targetCount = 24)
+        val result = engine.run(request = "discover new music", nowPlaying = nowPlaying, queue = queue, targetCount = 24)
         val tracks = result.tracks.filter { it.id != null }.distinctBy { it.id }
         if (tracks.isEmpty()) null else HomeMix(id = "personal-$source", source = source, tracks = tracks)
     }.getOrNull()
