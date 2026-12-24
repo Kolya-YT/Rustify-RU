@@ -359,7 +359,7 @@ pub async fn new_releases<E: Env>() -> Result<YandexSearchResults, YandexError> 
     // Keep the Home request bounded. Each album expansion is a separate API request and a
     // partial shelf is still useful if one release disappears or is unavailable.
     for id in album_ids.iter().take(4) {
-        let album = match get::<E>(&format!("/albums/{}/with-tracks", urlencoding::encode(&id)), &access_token).await {
+        let album = match get::<E>(&format!("/albums/{}/with-tracks", urlencoding::encode(id)), &access_token).await {
             Ok(album) => album,
             Err(YandexError::NotAuthenticated) => return Err(YandexError::NotAuthenticated),
             Err(_) => continue,
