@@ -221,6 +221,12 @@ class YtMusicRepository(private val filesDir: AppFile) {
         }.getOrDefault(emptyResults)
     }
 
+    /** Up to five independent track-radio queues, fetched concurrently by RustyPipe in the core. */
+    suspend fun radio(seedVideoIds: List<String>): List<YtmTrack> = withContext(Dispatchers.IO) {
+        if (seedVideoIds.isEmpty()) emptyList()
+        else CoreRequests.ytmRadio(seedVideoIds.filter { it.isNotBlank() }.distinct().take(5))
+    }
+
     /** Search via the YouTube scraper (general YouTube, includes unofficial/covers). */
     suspend fun searchScraper(query: String): YtmSearchResults = withContext(Dispatchers.IO) {
         runCatching {
