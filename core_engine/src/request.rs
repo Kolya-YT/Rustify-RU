@@ -30,6 +30,7 @@ pub const METHODS: &[&str] = &[
     "devicesSend",
     "devicesLeave",
     "ytmTrack",
+    "ytmRadio",
     "ytmSignIn",
     "ytmSignOut",
     "ytmLibrary",
@@ -42,6 +43,7 @@ pub const METHODS: &[&str] = &[
     "ymSignIn",
     "ymSignOut",
     "ymSearch",
+    "ymSimilar",
     "ymTrack",
     "ymStream",
     "ymLike",
@@ -111,6 +113,7 @@ fn run(method: &str, args: &Value) -> Result<String, String> {
 
         // {id} → YtmTrack, for a link that carries nothing else
         "ytmTrack" => serialize_result(rt.block_on(youtube::ytmusic::ytm_track(&arg::<String>(args, "id")?))),
+        "ytmRadio" => serialize_result::<_, String>(Ok(rt.block_on(youtube::ytmusic::ytm_radio(&arg::<Vec<String>>(args, "seeds")?)))),
         "ytmSignIn" => serialize_result(rt.block_on(youtube::account::sign_in::<Real>(&arg::<String>(args, "cookie")?))),
         "ytmSignOut" => {
             youtube::account::sign_out();
@@ -141,6 +144,7 @@ fn run(method: &str, args: &Value) -> Result<String, String> {
             json!({ "success": true }).to_string()
         }
         "ymSearch" => serialize_result(rt.block_on(yandex::search::<Real>(&arg::<String>(args, "query")?))),
+        "ymSimilar" => serialize_result(rt.block_on(yandex::similar::<Real>(&arg::<String>(args, "id")?))),
         "ymTrack" => serialize_result(rt.block_on(yandex::track::<Real>(&arg::<String>(args, "id")?))),
         "ymStream" => serialize_result(rt.block_on(yandex::stream::<Real>(&arg::<String>(args, "id")?))),
         "ymLike" => done(rt.block_on(yandex::like::<Real>(&arg::<String>(args, "trackId")?, arg::<bool>(args, "liked")?))),
