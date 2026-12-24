@@ -29,16 +29,17 @@ import org.jetbrains.compose.resources.stringResource
  val query=searchQuery.trim()
  LaunchedEffect(query,YandexAccountSession.account) {
   tracks=emptyList();error=null
-  if(!YandexAccountSession.isConnected||query.isBlank()){loading=false;return@LaunchedEffect}
-  loading=true;delay(300)
-  try{tracks=repo.search(query)}catch(e:Exception){error=e.message?:"Yandex Music search failed"}finally{loading=false}
+  if(!YandexAccountSession.isConnected){loading=false;return@LaunchedEffect}
+  loading=true
+  if(query.isNotBlank()) delay(300)
+  try{tracks=if(query.isBlank()) repo.likedTracks() else repo.search(query)}catch(e:Exception){error=e.message?:"Yandex Music request failed"}finally{loading=false}
  }
  when {
   !YandexAccountSession.isConnected -> Column(Modifier.fillMaxSize().padding(24.dp),verticalArrangement=Arrangement.Center){Text(stringResource(Res.string.yandex_not_connected),color=Color.Gray)}
-  query.isBlank() -> Column(Modifier.fillMaxSize().padding(24.dp),verticalArrangement=Arrangement.Center){Text(stringResource(Res.string.yandex_search_empty),color=Color.Gray)}
   loading -> Column(Modifier.fillMaxSize(),verticalArrangement=Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally){CircularProgressIndicator(color=Color(0xFF1DB954))}
   error!=null -> Column(Modifier.fillMaxSize().padding(24.dp),verticalArrangement=Arrangement.Center){Text(error.orEmpty(),color=Color(0xFFFFB74D))}
   tracks.isEmpty() -> Column(Modifier.fillMaxSize().padding(24.dp),verticalArrangement=Arrangement.Center){Text(stringResource(Res.string.yandex_no_results),color=Color.Gray)}
+  tracks.isEmpty() && query.isBlank() -> Column(Modifier.fillMaxSize().padding(24.dp),verticalArrangement=Arrangement.Center){Text("В Яндекс Музыке пока нет понравившихся треков",color=Color.Gray)}
   else -> LazyColumn(Modifier.fillMaxSize()) {
    itemsIndexed(tracks,key={_,track->track.id}){index,track->
     val full=track.toFullTrack()
