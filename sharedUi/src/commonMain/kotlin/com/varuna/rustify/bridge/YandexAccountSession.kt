@@ -1,6 +1,7 @@
 package com.varuna.rustify.bridge
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.setValue
 import com.varuna.rustify.audio.AudioBackendSettings
 import com.varuna.rustify.audio.YandexAudioSource
@@ -14,6 +15,7 @@ object YandexAccountSession {
  var account by mutableStateOf<YandexAccount?>(null); private set
  var busy by mutableStateOf(false); private set
  var problem by mutableStateOf<String?>(null); private set
+ val likedTrackIds = mutableStateListOf<String>()
  val isConnected:Boolean get()=account!=null
  private val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main)
  private var platform:AppPlatform?=null
@@ -41,9 +43,22 @@ object YandexAccountSession {
   } catch(e:Exception){account=null;problem=e.message?: "Yandex authorization failed";false}
   finally {busy=false}
  }
+ fun isLiked(trackId: String): Boolean = likedTrackIds.contains(trackId)
+ suspend fun toggleLike(trackId: String): Boolean {
+  if (!isConnected || trackId.isBlank()) return false
+  val liked = !isLiked(trackId)
+  return try {
+   CoreRequests.ymLike(trackId, liked)
+   if (liked) likedTrackIds.add(trackId) else likedTrackIds.remove(trackId)
+   true
+  } catch (e: Exception) {
+   problem = e.message ?: "Не удалось изменить избранное Яндекс Музыки"
+   false
+  }
+ }
  suspend fun disconnect() {
   platform?.prefs()?.remove(YandexSettings.KEY_TOKEN)
-  account=null;problem=null
+  account=null;problem=null;likedTrackIds.clear()
   runCatching { CoreRequests.ymSignOut() }
  }
 }
