@@ -116,6 +116,7 @@ fun HomeMixesRow(
 @Composable
 private fun HomeMixCard(mix: HomeMix, onClick: () -> Unit) {
     val sourceLabel = when (mix.source) {
+        "all" -> stringResource(Res.string.home_mix_filter_all)
         "spotify" -> "Spotify"
         "ytm" -> "YouTube Music"
         else -> stringResource(Res.string.home_mix_filter_yandex)
