@@ -92,6 +92,7 @@ private fun yandexReleaseCards(tracks: List<YandexTrack>): List<ReleaseCard> =
 @Composable
 fun NewReleasesScreen(
     spotifyRepo: SpotifyRepository,
+    spotifyConnected: Boolean,
     ytmRepo: YtMusicRepository,
     yandexRepo: YandexMusicRepository,
     onBackClick: () -> Unit,
@@ -99,7 +100,6 @@ fun NewReleasesScreen(
     onYtmAlbumClick: (String, String) -> Unit,
     onPlayTracks: (List<FullTrack>, Int) -> Unit
 ) {
-    val spotifyConnected = remember { spotifyRepo.hasSavedSession() }
     val ytmConnected = YtmAccountSession.isConnected
     val yandexConnected = YandexAccountSession.isConnected
     val spotifyAlbums = remember { mutableStateListOf<SimpleAlbum>() }
