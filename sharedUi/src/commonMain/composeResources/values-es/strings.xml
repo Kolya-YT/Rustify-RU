@@ -1038,4 +1038,5 @@
     <string name="home_mix_filter_yandex">Yandex Music</string>
     <string name="home_mix_description">%1$s · según lo que escuchas últimamente</string>
     <string name="home_mix_tracks">%1$d canciones</string>
+    <string name="home_mix_loading">Preparando tu mezcla…</string>
 </resources>
