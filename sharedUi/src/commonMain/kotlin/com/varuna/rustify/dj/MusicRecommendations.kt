@@ -253,7 +253,8 @@ class HomeRecommendationEngine(
         } ?: PlayStats()
         skippedIds = stats.recent.asSequence()
             .filter { !it.counted || (it.durationMs > 0 && it.listenedMs < it.durationMs / 4) }
-            .map { it.trackId }.filter { it.isNotBlank() }.toSet()
+            .flatMap { event -> sequenceOf(event.trackId, RecommendationRanker.canonicalKey(historyTrack(event))) }
+            .filter { it.isNotBlank() }.toSet()
         languages = languagePreferences(stats)
         val seeds = initialSeeds(stats, nowPlaying(), queue()).take(MAX_SEEDS)
         runProviders(seeds, languages, onUpdate)
@@ -520,6 +521,10 @@ object RecommendationRanker {
     ): List<FullTrack> {
         if (limit <= 0) return emptyList()
         val historyIds = history.recent.mapNotNull { it.trackId.takeIf(String::isNotBlank) }.toSet()
+        val historyKeys = history.recent.map { event ->
+            canonicalKey(FullTrack(id = event.trackId.takeIf(String::isNotBlank), name = event.trackName,
+                artists = event.artistNames.map { SimpleArtist(name = it) }, isrc = event.isrc))
+        }.toSet()
         val familiarArtists = (history.topArtists.map { it.name } + history.recent.flatMap { it.artistNames })
             .map(::fold).filter { it.isNotBlank() }.toSet()
         val unique = linkedMapOf<String, RecommendationCandidate>()
@@ -529,21 +534,21 @@ object RecommendationRanker {
             unique[key] = if (previous == null) candidate
             else previous.copy(fromFamiliarRadio = previous.fromFamiliarRadio || candidate.fromFamiliarRadio)
         }
-        data class Scored(val candidate: RecommendationCandidate, val familiar: Boolean, val score: Double, val artist: String)
+        data class Scored(val candidate: RecommendationCandidate, val familiar: Boolean, val score: Double, val artists: List<String>)
         val scored = unique.values.map { candidate ->
             val track = candidate.track
             val key = RecommendationRanker.canonicalKey(track)
-            val artist = fold(track.artists.firstOrNull()?.name.orEmpty())
-            val familiar = candidate.fromFamiliarRadio || (track.id?.let { it in historyIds } == true) ||
-                track.artists.any { fold(it.name) in familiarArtists }
-            val skipped = track.id?.let { it in skippedIds } == true
-            val recent = key in recentlyShown || (track.id?.let { it in historyIds } == true)
+            val artists = track.artists.map { fold(it.name) }.filter { it.isNotBlank() }.distinct()
+            val familiar = candidate.fromFamiliarRadio || key in historyKeys ||
+                (track.id?.let { it in historyIds } == true) || track.artists.any { fold(it.name) in familiarArtists }
+            val skipped = key in skippedIds || (track.id?.let { it in skippedIds } == true)
+            val recent = key in recentlyShown || key in historyKeys || (track.id?.let { it in historyIds } == true)
             val score = (if (familiar) 10.0 else 6.0) -
                 (if (skipped) 4.0 else 0.0) -
                 (if (recent) 1.8 else 0.0) +
                 (if (track.isrc.isNotBlank()) 0.25 else 0.0)
-            Scored(candidate, familiar, score, artist)
-        }.map { ScoredCandidate(it.candidate, it.familiar, it.score, it.artist) }.sortedByDescending { it.score }
+            Scored(candidate, familiar, score, artists)
+        }.map { ScoredCandidate(it.candidate, it.familiar, it.score, it.artists) }.sortedByDescending { it.score }
         val familiar = scored.filter { it.familiar }.toMutableList()
         val novel = scored.filterNot { it.familiar }.toMutableList()
         val result = mutableListOf<FullTrack>()
@@ -559,7 +564,7 @@ object RecommendationRanker {
                 ?: break
             result += picked.candidate.track
             used += canonicalKey(picked.candidate.track)
-            if (picked.artist.isNotBlank()) artistCounts[picked.artist] = (artistCounts[picked.artist] ?: 0) + 1
+            picked.artists.forEach { artist -> artistCounts[artist] = (artistCounts[artist] ?: 0) + 1 }
         }
         return result
     }
@@ -572,7 +577,12 @@ object RecommendationRanker {
         val candidate = candidates[canonicalKey(track)] ?: return false
         val historyArtists = (history.topArtists.map { it.name } + history.recent.flatMap { it.artistNames }).map(::fold)
         val historyIds = history.recent.map { it.trackId }.toSet()
-        return candidate.fromFamiliarRadio || track.id?.let { it in historyIds } == true || track.artists.any { fold(it.name) in historyArtists }
+        val historyKeys = history.recent.map { event ->
+            canonicalKey(FullTrack(id = event.trackId, name = event.trackName,
+                artists = event.artistNames.map { SimpleArtist(name = it) }, isrc = event.isrc))
+        }.toSet()
+        return candidate.fromFamiliarRadio || canonicalKey(track) in historyKeys ||
+            track.id?.let { it in historyIds } == true || track.artists.any { fold(it.name) in historyArtists }
     }
 
     private fun takeEligible(
@@ -582,7 +592,7 @@ object RecommendationRanker {
     ): ScoredCandidate? {
         val index = pool.indexOfFirst { candidate ->
             canonicalKey(candidate.candidate.track) !in used &&
-                (candidate.artist.isBlank() || (artistCounts[candidate.artist] ?: 0) < 2)
+                candidate.artists.all { (artistCounts[it] ?: 0) < 2 }
         }
         return if (index >= 0) pool.removeAt(index) else null
     }
@@ -591,7 +601,7 @@ object RecommendationRanker {
         val candidate: RecommendationCandidate,
         val familiar: Boolean,
         val score: Double,
-        val artist: String
+        val artists: List<String>
     )
 
     private fun fold(value: String): String = value.lowercase()
