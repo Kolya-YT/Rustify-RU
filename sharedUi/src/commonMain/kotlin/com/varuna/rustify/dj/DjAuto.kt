@@ -25,6 +25,13 @@ import org.jetbrains.compose.resources.StringResource
  * A mood of the autonomous DJ: a vibe with its search query (in English, which matches best on
  * Spotify) and its i18n labels.
  */
+/**
+ * Search language is catalog-aware: Spotify's editorial playlists use canonical English names,
+ * while YTM and Yandex should receive the user's Russian query.
+ */
+internal fun djCatalogMoodQuery(language: String, catalog: String, englishQuery: String, russianQuery: String): String =
+    if (language.startsWith("ru") && catalog != "spotify") russianQuery else englishQuery
+
 data class DjMood(
     val id: String,
     /** What its playlists are searched by ([DjMoodTracks]): a playlist's name, not a pile of keywords. */
@@ -213,7 +220,7 @@ object DjAutoController {
         val language = runCatching { com.varuna.rustify.platform.defaultLanguage() }.getOrDefault("en")
         // Spotify's editorial playlists are strongest with their canonical English names. The other
         // catalogues receive a query in the user's language instead of silently switching to English.
-        val moodQuery = if (language.startsWith("ru") && musicCatalog != "spotify") mood.russianQuery else mood.query
+        val moodQuery = djCatalogMoodQuery(language, musicCatalog, mood.query, mood.russianQuery)
 
         val favs = when (musicCatalog) {
             "ytm" -> runCatching { ytmRepo?.allFavorites?.map { it.toFullTrack() } ?: emptyList() }.getOrDefault(emptyList())
