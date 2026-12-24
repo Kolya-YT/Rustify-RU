@@ -41,6 +41,8 @@ import com.varuna.rustify.ui.resources.home_mix_filter_ytm
 import com.varuna.rustify.ui.resources.home_mix_filter_yandex
 import com.varuna.rustify.ui.resources.home_mix_tracks
 import com.varuna.rustify.ui.resources.home_mix_loading
+import com.varuna.rustify.ui.resources.home_mix_new_releases_description
+import com.varuna.rustify.ui.resources.home_new_releases
 import com.varuna.rustify.ui.resources.home_mixes_title
 import org.jetbrains.compose.resources.stringResource
 
@@ -132,7 +134,7 @@ private fun HomeMixCard(mix: HomeMix, onClick: () -> Unit) {
             )
             Spacer(Modifier.height(9.dp))
             Text(
-                stringResource(Res.string.home_mixes_title),
+                stringResource(if (mix.type == "new_releases") Res.string.home_new_releases else Res.string.home_mixes_title),
                 color = Color.White,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 14.sp,
@@ -140,7 +142,11 @@ private fun HomeMixCard(mix: HomeMix, onClick: () -> Unit) {
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                stringResource(Res.string.home_mix_description, sourceLabel),
+                stringResource(
+                    if (mix.type == "new_releases") Res.string.home_mix_new_releases_description
+                    else Res.string.home_mix_description,
+                    sourceLabel
+                ),
                 color = Color.LightGray,
                 fontSize = 11.sp,
                 maxLines = 2,
