@@ -45,7 +45,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.clickable
 import coil3.compose.AsyncImage
 import com.varuna.rustify.bridge.FullTrack
-import com.varuna.rustify.bridge.SimpleAlbum
 import com.varuna.rustify.bridge.SpotifyImage
 import com.varuna.rustify.bridge.SpotifyRepository
 import com.varuna.rustify.bridge.YandexAccountSession
@@ -56,7 +55,7 @@ import com.varuna.rustify.bridge.YtmAlbumSlim
 import com.varuna.rustify.bridge.YtMusicRepository
 import com.varuna.rustify.bridge.toFullTrack
 import com.varuna.rustify.ui.resources.*
-import kotlinx.coroutines.async
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
@@ -67,8 +66,6 @@ private data class ReleaseCard(
     val title: String,
     val subtitle: String,
     val coverUrl: String,
-    val spotifyAlbum: SimpleAlbum? = null,
-    val ytmBrowseId: String? = null,
     val yandexTracks: List<FullTrack> = emptyList()
 )
 
@@ -130,16 +127,19 @@ fun NewReleasesScreen(
         nextOffset = 0
         hasMore = true
         coroutineScope {
-            if (spotifyConnected) launch { runCatching { fetchSpotify(0) } }
+            if (spotifyConnected) launch {
+                try { fetchSpotify(0) } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { }
+            }
             if (ytmConnected) launch {
-                runCatching {
+                try {
                     ytmRepo.ensureHome(emptyList())
                     ytmAlbums.addAll(ytmRepo.home?.shelves
                         ?.firstOrNull { it.id == "new_albums" }?.albums.orEmpty())
-                }
+                } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { }
             }
             if (yandexConnected) launch {
-                runCatching { yandexAlbums = yandexReleaseCards(yandexRepo.newReleases()) }
+                try { yandexAlbums = yandexReleaseCards(yandexRepo.newReleases()) }
+                catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { }
             }
         }
         isLoading = false
@@ -152,7 +152,7 @@ fun NewReleasesScreen(
             .collect { last ->
                 val spotifyVisibleCount = spotifyAlbums.size
                 if (last != null && hasMore && !isLoading && !isLoadingMore &&
-                    spotifyVisibleCount > 0 && last >= spotifyVisibleCount - 4) {
+                    spotifyVisibleCount > 0 && last >= spotifyVisibleCount - 4 && last <= spotifyVisibleCount) {
                     val offset = nextOffset ?: return@collect
                     isLoadingMore = true
                     try { fetchSpotify(offset) } catch (_: Exception) { hasMore = false }
