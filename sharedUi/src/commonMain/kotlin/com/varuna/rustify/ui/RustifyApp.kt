@@ -74,6 +74,7 @@ import com.varuna.rustify.bridge.SpotifyImage
 import com.varuna.rustify.bridge.SpotifyRepository
 import com.varuna.rustify.bridge.TrackFavorites
 import com.varuna.rustify.bridge.YtMusicRepository
+import com.varuna.rustify.bridge.YtmAccountSession
 import com.varuna.rustify.bridge.YandexMusicRepository
 import com.varuna.rustify.bridge.YandexAccountSession
 import com.varuna.rustify.bridge.effectiveCoverUrl
@@ -1027,7 +1028,6 @@ fun RustifyApp(
                     modifier = Modifier.fillMaxHeight().liquidGlass(RoundedCornerShape(topEnd = 22.dp, bottomEnd = 22.dp)),
                     containerColor = Color.Transparent,
                     contentColor = Color(0xFF1DB954),
-                    modifier = Modifier.fillMaxHeight(),
                     windowInsets = WindowInsets(0, 0, 0, 0)
                 ) {
                     Spacer(modifier = Modifier.weight(1f))
