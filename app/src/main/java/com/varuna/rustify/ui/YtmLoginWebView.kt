@@ -85,8 +85,18 @@ fun YtmLoginWebView(onCookie: (String) -> Unit, onCancel: () -> Unit) {
                         private fun look(url: String?) {
                             // Only once back on the site: Google sets part of them before the sign-in ends.
                             if (done || url?.startsWith(MUSIC) != true) return
-                            val cookies = jar.getCookie(MUSIC) ?: return
-                            if ("SAPISID=" !in cookies) return
+                            val musicCookies = jar.getCookie(MUSIC).orEmpty()
+                            // Google may scope its secure SAPISID cookie to google.com rather than
+                            // youtube.com. Read only that one auth cookie from the Google origin.
+                            val googleAuthCookie = jar.getCookie("https://accounts.google.com/")
+                                ?.split(';')
+                                ?.map(String::trim)
+                                ?.firstOrNull { it.startsWith("__Secure-3PAPISID=") }
+                                .orEmpty()
+                            val cookies = listOf(musicCookies, googleAuthCookie)
+                                .filter { it.isNotBlank() }
+                                .joinToString("; ")
+                            if ("SAPISID=" !in cookies && "__Secure-3PAPISID=" !in cookies) return
                             done = true
                             onCookie(cookies)
                         }

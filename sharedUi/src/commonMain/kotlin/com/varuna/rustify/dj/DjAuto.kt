@@ -27,7 +27,9 @@ data class DjMood(
     val id: String,
     /** What its playlists are searched by ([DjMoodTracks]): a playlist's name, not a pile of keywords. */
     val query: String,
-    val labelRes: StringResource
+    val labelRes: StringResource,
+    /** Localized catalog query; English is not forced on users with a Russian interface. */
+    val russianQuery: String = query
 ) {
     /** In the interface's language. */
     suspend fun label(): String = appString(labelRes)
@@ -35,11 +37,11 @@ data class DjMood(
 
 object DjMoods {
     val MOODS: List<DjMood> = listOf(
-        DjMood("chill", "chill", Res.string.dj_mood_chill),
-        DjMood("energetic", "energy boost", Res.string.dj_mood_energetic),
-        DjMood("happy", "happy hits", Res.string.dj_mood_happy),
-        DjMood("focus", "focus", Res.string.dj_mood_focus),
-        DjMood("melancholic", "melancholy", Res.string.dj_mood_melancholic),
+        DjMood("chill", "chill", Res.string.dj_mood_chill, "спокойная музыка"),
+        DjMood("energetic", "energy boost", Res.string.dj_mood_energetic, "энергичная музыка"),
+        DjMood("happy", "happy hits", Res.string.dj_mood_happy, "весёлая позитивная музыка"),
+        DjMood("focus", "focus", Res.string.dj_mood_focus, "музыка для концентрации"),
+        DjMood("melancholic", "melancholy", Res.string.dj_mood_melancholic, "меланхоличная музыка"),
     )
 }
 
@@ -190,7 +192,9 @@ object DjAutoController {
         val source = DjSettings.autoSource(platform)
         val favs = runCatching { favoritesProvider?.invoke() ?: emptyList() }.getOrDefault(emptyList())
         // Shuffle the suggestions so we do not always serve Spotify's first results.
-        val suggestions = runCatching { DjMoodTracks.of(repo, mood.query) }
+        val language = runCatching { com.varuna.rustify.platform.defaultLanguage() }.getOrDefault("en")
+        val moodQuery = if (language.startsWith("ru")) mood.russianQuery else mood.query
+        val suggestions = runCatching { DjMoodTracks.of(repo, moodQuery) }
             .getOrDefault(emptyList()).shuffled()
 
         // Without Spotify audio features (API unavailable), we classify the cached favorites by artist
@@ -199,7 +203,7 @@ object DjAutoController {
         // draws on the real favorites list.
         val moodArtists = HashSet<String>()
         suggestions.forEach { t -> t.artists.forEach { a -> moodArtists.add(norm(a.name)) } }
-        runCatching { repo.searchArtists(mood.query, limit = 5).items }.getOrNull()
+        runCatching { repo.searchArtists(moodQuery, limit = 5).items }.getOrNull()
             ?.forEach { moodArtists.add(norm(it.name)) }
         val favForMood = favs.filter { fav -> fav.artists.any { norm(it.name) in moodArtists } }
 

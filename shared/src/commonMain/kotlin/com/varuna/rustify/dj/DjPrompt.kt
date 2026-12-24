@@ -26,6 +26,10 @@ object DjPrompt {
         append("announcements and conversational text must use the requested language. ")
         append("\"seeds\" are artist names or \"Artist - Song\" strings to build a radio/automix from. ")
         append("\"queries\" are free-text search queries (moods/genres). ")
+        append("CRITICAL: keep catalog search queries in the same language as the user request. ")
+        append("If the user writes in Russian, return Russian search phrases, not English translations. ")
+        append("Never replace a specifically requested artist, song, genre, era or language with a generic mood. ")
+        append("For named songs and artists, preserve exact official names and never invent substitutes. ")
         append("Return real artist/song names, NOT spotify URIs or ids. Keep 5-12 seeds/queries total.")
     }
 
