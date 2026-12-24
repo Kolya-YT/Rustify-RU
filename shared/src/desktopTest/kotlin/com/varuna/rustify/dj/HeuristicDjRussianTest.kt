@@ -22,6 +22,13 @@ class HeuristicDjRussianTest {
     }
 
     @Test
+    fun russian_rock_request_becomes_a_genre_search_not_an_artist() = runBlocking {
+        val plan = HeuristicDjProvider().plan(context, "Подбери русский рок")
+        assertTrue(plan.seeds.any { it.type == DjSeed.Type.MOOD && it.value == "русский рок" })
+        assertTrue(plan.seeds.none { it.type == DjSeed.Type.ARTIST })
+    }
+
+    @Test
     fun russian_artist_request_is_preserved_as_the_search_seed() = runBlocking {
         val plan = HeuristicDjProvider().plan(context, "Подбери песни группы Кино")
         assertEquals("Кино", plan.seeds.first { it.type == DjSeed.Type.ARTIST }.value)
