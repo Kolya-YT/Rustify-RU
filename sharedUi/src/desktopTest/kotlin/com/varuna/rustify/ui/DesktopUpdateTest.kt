@@ -53,7 +53,7 @@ class DesktopUpdateTest {
         assertTrue(DesktopUpdate.isNewer("v5.8.3b-build.17", "v5.8.3b-build.16"))
         assertFalse(DesktopUpdate.isNewer("v5.8.3b-build.16", "v5.8.3b-build.17"))
         assertFalse(DesktopUpdate.isNewer("v5.8.3b-build.17", "v5.8.3b-build.17"))
-        // jpackage stores build metadata as the fourth numeric component.
+        // jpackage stores the build in the numeric patch component.
         assertTrue(DesktopUpdate.isNewer("5.8.3018", "5.8.3017"))
         assertFalse(DesktopUpdate.isNewer("5.8.3018", "5.8.3018"))
         assertFalse(DesktopUpdate.isNewer("5.8.3017", "5.8.3018"))
