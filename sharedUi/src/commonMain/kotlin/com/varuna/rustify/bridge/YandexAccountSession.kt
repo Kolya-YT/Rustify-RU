@@ -102,6 +102,13 @@ object YandexAccountSession {
         }
     }
 
+    fun cancelDeviceAuth() {
+        deviceAuthJob?.cancel()
+        deviceAuthJob = null
+        deviceCode = null
+        busy = false
+    }
+
     suspend fun connect(token: String): Boolean {
         val store = platform?.prefs() ?: return false
         if (token.isBlank()) return false
