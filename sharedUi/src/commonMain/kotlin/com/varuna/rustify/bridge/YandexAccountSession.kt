@@ -25,7 +25,7 @@ object YandexAccountSession {
   val token=platform.prefs().getString(YandexSettings.KEY_TOKEN)?.takeIf{it.isNotBlank()}?:return
   scope.launch {
    busy=true
-   try { account=CoreRequests.ymSignIn(token); likedTrackIds.clear(); likedTrackIds.addAll(CoreRequests.ymLikedTracks().map { it.substringBefore(":") }); AudioBackendSettings.enable(platform.prefs(),YandexAudioSource.ID); problem=null }
+   try { account=CoreRequests.ymSignIn(token); likedTrackIds.clear(); likedTrackIds.addAll(runCatching { CoreRequests.ymLikedTracks() }.getOrDefault(emptyList()).map { it.substringBefore(":") }); AudioBackendSettings.enable(platform.prefs(),YandexAudioSource.ID); problem=null }
    catch(e:Exception){ account=null; problem=e.message?: "Yandex authorization failed" }
    finally { busy=false }
   }
@@ -38,7 +38,7 @@ object YandexAccountSession {
    val connected=CoreRequests.ymSignIn(token.trim())
    store.putString(YandexSettings.KEY_TOKEN,token.trim())
    account=connected
-   likedTrackIds.clear(); likedTrackIds.addAll(CoreRequests.ymLikedTracks().map { it.substringBefore(":") })
+   likedTrackIds.clear(); likedTrackIds.addAll(runCatching { CoreRequests.ymLikedTracks() }.getOrDefault(emptyList()).map { it.substringBefore(":") })
    AudioBackendSettings.enable(store,YandexAudioSource.ID)
    true
   } catch(e:Exception){account=null;problem=e.message?: "Yandex authorization failed";false}
