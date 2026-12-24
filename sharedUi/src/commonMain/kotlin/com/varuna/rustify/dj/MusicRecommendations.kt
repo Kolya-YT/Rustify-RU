@@ -216,6 +216,7 @@ class HomeRecommendationEngine(
         YandexRecommendationProvider(yandex) { YandexAccountSession.isConnected }
     )
     private val mutex = Mutex()
+    private val cacheMutex = Mutex()
     private val candidates = linkedMapOf<String, RecommendationCandidate>()
     private val liked = linkedMapOf<String, FullTrack>()
     private val releases = linkedMapOf<String, FullTrack>()
@@ -287,12 +288,14 @@ class HomeRecommendationEngine(
         coroutineScope {
             active.forEach { provider ->
                 launch {
-                    for (seed in seeds) {
-                        val key = "${provider.id}|${RecommendationRanker.canonicalKey(seed)}"
-                        val shouldExpand = mutex.withLock { expandedSeeds.add(key) }
-                        if (!shouldExpand) continue
-                        val tracks = safely(PROVIDER_TIMEOUT_MS) { provider.similar(seed) }.orEmpty()
-                        accept(tracks, fromFamiliarRadio = isFamiliarSeed(seed), onUpdate = onUpdate)
+                    seeds.forEach { seed ->
+                        launch {
+                            val key = "${provider.id}|${RecommendationRanker.canonicalKey(seed)}"
+                            val shouldExpand = mutex.withLock { expandedSeeds.add(key) }
+                            if (!shouldExpand) return@launch
+                            val tracks = safely(PROVIDER_TIMEOUT_MS) { provider.similar(seed) }.orEmpty()
+                            accept(tracks, fromFamiliarRadio = isFamiliarSeed(seed), onUpdate = onUpdate)
+                        }
                     }
                 }
             }
@@ -371,8 +374,8 @@ class HomeRecommendationEngine(
             fillVisibleLocked()
             snapshotLocked()
         }
-        persistCache()
         onUpdate(updated)
+        persistCache()
     }
 
     private fun fillVisibleLocked() {
@@ -425,17 +428,19 @@ class HomeRecommendationEngine(
     }
 
     private suspend fun persistCache() = withContext(com.varuna.rustify.platform.IO) {
-        val cache = mutex.withLock {
-            RecommendationCache(
-                savedAt = currentTimeMillis(),
-                tracks = visible.toList(),
-                recentlyShown = recentlyShown.toList().takeLast(MAX_RECENTLY_SHOWN)
-            )
-        }
-        runCatching {
-            cacheFile.writeTextAtomically(
-                com.varuna.rustify.bridge.RustifyJson.encodeToString(RecommendationCache.serializer(), cache)
-            )
+        cacheMutex.withLock {
+            val cache = mutex.withLock {
+                RecommendationCache(
+                    savedAt = currentTimeMillis(),
+                    tracks = visible.toList(),
+                    recentlyShown = recentlyShown.toList().takeLast(MAX_RECENTLY_SHOWN)
+                )
+            }
+            runCatching {
+                cacheFile.writeTextAtomically(
+                    com.varuna.rustify.bridge.RustifyJson.encodeToString(RecommendationCache.serializer(), cache)
+                )
+            }
         }
     }
 
