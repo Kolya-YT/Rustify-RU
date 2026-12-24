@@ -9,9 +9,10 @@ on:
   pull_request:
   workflow_dispatch:
 
-# A newer push makes the older run's answer worthless.
-# No workflow-level cancellation: native platform builds must finish or fail with
-# their actual runner/step result rather than being silently superseded.
+# Keep only the newest validation for a PR/branch. Older results are stale after a new commit.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   # The core with the features the APK does not build: the engine, its device output, the C ABI.
