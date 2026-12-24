@@ -1,7 +1,8 @@
 // core_engine/src/yandex.rs
 //
-// Yandex Music's undocumented web API. Credentials stay in the app's settings store,
-// are sent only to api.music.yandex.net, and are never forwarded to the audio CDN.
+// Yandex Music's undocumented web API. The user's access token stays in the app's settings store
+// and is sent only to api.music.yandex.net. OAuth Device Flow uses the public credentials shipped
+// with Yandex's Android client; the user's password is entered only on Yandex's own page.
 
 use crate::env::{Env, EnvError, HttpRequest, Method};
 use crate::errors::{Classify, ErrorKind};
