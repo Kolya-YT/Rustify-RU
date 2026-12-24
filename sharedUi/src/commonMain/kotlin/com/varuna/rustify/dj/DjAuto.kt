@@ -4,7 +4,6 @@ import com.varuna.rustify.bridge.FullTrack
 import com.varuna.rustify.bridge.SpotifyRepository
 import com.varuna.rustify.bridge.YtMusicRepository
 import com.varuna.rustify.bridge.YandexMusicRepository
-import com.varuna.rustify.bridge.toFullTrack
 import com.varuna.rustify.player.PlayerController
 import com.varuna.rustify.ui.AppPlatform
 import com.varuna.rustify.ui.appString
