@@ -71,14 +71,6 @@ class DjEngine(
      */
     private suspend fun resolveYtmSeeds(seeds: List<DjSeed>, targetCount: Int): List<FullTrack> {
         val catalog = ytmRepo ?: return emptyList()
-        val queries = seeds.map { seed ->
-            when (seed.type) {
-                DjSeed.Type.ARTIST -> seed.value
-                DjSeed.Type.MOOD -> seed.value
-                DjSeed.Type.TRACK -> seed.value
-                DjSeed.Type.QUERY -> seed.value
-            }
-        }.distinct().filter { it.isNotBlank() }
         val found = LinkedHashMap<String, FullTrack>()
         for (seed in seeds) {
             if (found.size >= targetCount * 2) break
@@ -114,7 +106,6 @@ class DjEngine(
 
     private suspend fun resolveYandexSeeds(seeds: List<DjSeed>, targetCount: Int): List<FullTrack> {
         val catalog = yandexRepo ?: return emptyList()
-        val queries = seeds.map { it.value }.distinct().filter { it.isNotBlank() }
         val found = LinkedHashMap<String, FullTrack>()
 
         // A failed search for one seed must not cancel the whole DJ session. This matters especially
