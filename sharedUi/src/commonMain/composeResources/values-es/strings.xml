@@ -467,9 +467,6 @@
     <string name="dj_auto_stop">Parar DJ</string>
     <string name="dj_auto_now">Sonando: %1$s</string>
     <string name="dj_auto_preparing">Preparando tu sesión…</string>
-    <string name="dj_mic">Habla al DJ</string>
-    <string name="dj_mic_unavailable">Reconocimiento de voz no disponible en este dispositivo</string>
-    <string name="dj_mic_permission">Se necesita permiso de micrófono para hablar con el DJ</string>
     <string name="settings_dj_provider">Proveedor de IA</string>
     <string name="settings_dj_add_provider">Añadir proveedor personalizado</string>
     <string name="settings_dj_remove">Quitar</string>
@@ -1033,7 +1030,4 @@
     <string name="ytm_home_load_failed">YouTube Music no ha respondido. Comprueba la conexión y vuelve a intentarlo.</string>
     <string name="ytm_home_back">Volver al inicio</string>
     <string name="ytm_home_refresh">Actualizar</string>
-    <string name="dj_voice_help_title">Control por voz</string>
-    <string name="dj_voice_help_body">Pulsa el micrófono del campo de solicitud y di un comando. Vuelve a pulsarlo para el siguiente.</string>
-    <string name="dj_voice_help_examples">«Pon música» · «Pausa» · «Siguiente canción» · «Canción anterior» · «Inicia el DJ» · «Detén el DJ» · «Cambia el ambiente» · «Busca música tranquila»</string>
 </resources>
