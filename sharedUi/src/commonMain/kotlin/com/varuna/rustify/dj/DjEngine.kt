@@ -84,7 +84,7 @@ class DjEngine(
                 tracks.forEach { track ->
                     val id = track.id ?: return@forEach
                     if (combined.values.none { djTrackIdentity(it) == djTrackIdentity(track) }) {
-                        combined.putIfAbsent(id, track)
+                        if (id !in combined) combined[id] = track
                     }
                 }
             }
