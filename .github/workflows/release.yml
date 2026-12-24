@@ -343,7 +343,12 @@ jobs:
 
           echo "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/release.jks"
           keytool -list -keystore "$RUNNER_TEMP/release.jks" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
+          build_number=0
+          if [[ "$TAG" =~ -build\.([0-9]+)$ ]]; then
+            build_number="${BASH_REMATCH[1]}"
+          fi
           ./gradlew :app:assembleRelease --no-daemon \
+            -Prustify.buildNumber="$build_number" \
             -Pandroid.injected.signing.store.file="$RUNNER_TEMP/release.jks" \
             -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
             -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
