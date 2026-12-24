@@ -421,7 +421,7 @@ class HomeRecommendationEngine(
 
     private suspend fun snapshot(): RecommendationSnapshot = mutex.withLock { snapshotLocked() }
 
-    private suspend fun loadCache() = withContext(IO) {
+    private suspend fun loadCache() = withContext(Dispatchers.IO) {
         val raw = runCatching { cacheFile.readTextOrNull() }.getOrNull() ?: return@withContext
         val cache = runCatching {
             com.varuna.rustify.bridge.RustifyJson.decodeFromString(RecommendationCache.serializer(), raw)
@@ -435,7 +435,7 @@ class HomeRecommendationEngine(
         }
     }
 
-    private suspend fun persistCache() = withContext(IO) {
+    private suspend fun persistCache() = withContext(Dispatchers.IO) {
         cacheMutex.withLock {
             val cache = mutex.withLock {
                 RecommendationCache(
