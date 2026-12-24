@@ -90,7 +90,8 @@ object HomeMixesRepository {
         source: String,
         nowPlaying: FullTrack?,
         queue: List<FullTrack>
-    ): HomeMix? = runCatching {
+    ): HomeMix? = withTimeoutOrNull(20_000L) {
+        runCatching {
         val engine = DjEngine(
             platform = platform,
             repo = spotify,
@@ -103,10 +104,12 @@ object HomeMixesRepository {
         val result = engine.run(request = "discover new music", nowPlaying = nowPlaying, queue = queue, targetCount = 24)
         val tracks = result.tracks.filter { it.id != null }.distinctBy { it.id }
         if (tracks.isEmpty()) null else HomeMix(id = "personal-$source", source = source, tracks = tracks)
-    }.getOrNull()
+        }.getOrNull()
+    }
 
     /** Recent Spotify releases, expanded to a short playable preview rather than album-only tiles. */
-    private suspend fun spotifyNewReleases(spotify: SpotifyRepository): HomeMix? = runCatching {
+    private suspend fun spotifyNewReleases(spotify: SpotifyRepository): HomeMix? = withTimeoutOrNull(12_000L) {
+        runCatching {
         val albums = spotify.getNewReleases(limit = 5).items
         val tracks = coroutineScope {
             albums.map { album ->
@@ -114,7 +117,8 @@ object HomeMixesRepository {
             }.awaitAll().flatten()
         }.distinctBy { it.id }
         if (tracks.isEmpty()) null else HomeMix("new-spotify", "spotify", tracks, "new_releases")
-    }.getOrNull()
+        }.getOrNull()
+    }
 
 
     /** Yandex's personalized new-releases landing shelf, expanded into playable tracks. */
