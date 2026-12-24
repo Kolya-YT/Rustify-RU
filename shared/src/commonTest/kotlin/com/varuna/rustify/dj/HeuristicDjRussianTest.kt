@@ -1,0 +1,30 @@
+package com.varuna.rustify.dj
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
+
+class HeuristicDjRussianTest {
+    private val context = DjContext(
+        topArtists = emptyList(),
+        topTracks = emptyList(),
+        nowPlaying = null,
+        queuePreview = emptyList(),
+        language = "ru"
+    )
+
+    @Test
+    fun russian_chill_request_is_understood_and_keeps_russian_intro() = runBlocking {
+        val plan = HeuristicDjProvider().plan(context, "Подбери спокойную музыку для вечера")
+        assertTrue(plan.seeds.any { it.type == DjSeed.Type.MOOD && it.value == "chill" })
+        assertTrue(plan.intro.any { it in 'А'..'я' })
+    }
+
+    @Test
+    fun russian_artist_request_is_preserved_as_the_search_seed() = runBlocking {
+        val plan = HeuristicDjProvider().plan(context, "Больше музыки Кино")
+        assertEquals("Кино", plan.seeds.first().value)
+        assertEquals(DjSeed.Type.ARTIST, plan.seeds.first().type)
+    }
+}
