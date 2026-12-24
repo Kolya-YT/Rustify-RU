@@ -52,7 +52,34 @@ object HomeMixesRepository {
                 if (source == "yandex") add(async { yandexNewReleases(yandex) })
             }
         }
-        jobs.awaitAll().filterNotNull()
+        val loaded = jobs.awaitAll().filterNotNull()
+        val personal = loaded.filter { it.type == "personal" }
+        val releases = loaded.filter { it.type == "new_releases" }
+        buildList {
+            val mixedPersonal = interleave(personal)
+            if (mixedPersonal.isNotEmpty()) add(HomeMix("personal-all", "all", mixedPersonal))
+            val mixedReleases = interleave(releases)
+            if (mixedReleases.isNotEmpty()) add(HomeMix("new-all", "all", mixedReleases, "new_releases"))
+            addAll(loaded)
+        }
+    }
+
+    /** Round-robin tracks from each authorized provider so the combined mix really alternates sources. */
+    private fun interleave(mixes: List<HomeMix>): List<FullTrack> {
+        val queues = mixes.map { it.tracks.toMutableList() }.filter { it.isNotEmpty() }
+        val seen = HashSet<String>()
+        val result = mutableListOf<FullTrack>()
+        var index = 0
+        while (queues.any { it.isNotEmpty() }) {
+            val queue = queues[index % queues.size]
+            if (queue.isNotEmpty()) {
+                val track = queue.removeAt(0)
+                val id = track.id
+                if (id == null || seen.add(id)) result += track
+            }
+            index++
+        }
+        return result
     }
 
     private suspend fun personalMix(
