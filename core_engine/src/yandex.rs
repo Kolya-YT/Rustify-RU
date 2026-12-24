@@ -353,7 +353,7 @@ pub async fn new_releases<E: Env>() -> Result<YandexSearchResults, YandexError> 
         if id.is_empty() { continue; }
         let album = match get::<E>(&format!("/albums/{}/with-tracks", urlencoding::encode(&id)), &access_token).await {
             Ok(album) => album,
-            Err(YandexError::Status(401, message)) => return Err(YandexError::Status(401, message)),
+            Err(YandexError::NotAuthenticated) => return Err(YandexError::NotAuthenticated),
             Err(_) => continue,
         };
         if let Some(volumes) = album["result"]["volumes"].as_array() {
