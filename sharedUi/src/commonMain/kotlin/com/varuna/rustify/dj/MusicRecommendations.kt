@@ -19,6 +19,7 @@ import com.varuna.rustify.ui.readTextOrNull
 import com.varuna.rustify.ui.writeTextAtomically
 import com.varuna.rustify.util.defaultLanguageTag
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
