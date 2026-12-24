@@ -36,11 +36,16 @@ class HeuristicDjProvider : DjProvider {
             }
         }
 
-        // 2) Approximate vibe from keywords (mood-by-text).
+        // 2) Approximate vibe and genre from the user's words, preserving Russian search terms.
         val vibe = detectVibe(req, ru, es)
         if (vibe != null) {
             seeds += DjSeed(DjSeed.Type.MOOD, vibe.query)
             introParts += vibe.intro
+        }
+        val genre = detectGenre(req, ru)
+        if (genre != null && seeds.none { it.type == DjSeed.Type.MOOD && it.value == genre }) {
+            seeds += DjSeed(DjSeed.Type.MOOD, genre)
+            introParts += if (ru) "Добавляю $genre" else "Adding $genre"
         }
 
         // 3) Discovery vs familiar.
@@ -127,7 +132,7 @@ class HeuristicDjProvider : DjProvider {
      * Returns the text after the marker, or null if it does not apply.
      */
     private fun extractMoreOf(req: String): String? {
-        val markers = listOf("больше песен ", "больше музыки ", "побольше ", "похожее на ", "в стиле ", "как у ", "más de ", "mas de ", "más como ", "mas como ", "more of ", "more like ", "more from ", "more ", "like ", "similar a ", "parecido a ")
+        val markers = listOf("больше песен ", "больше музыки ", "побольше ", "похожее на ", "как у ", "más de ", "mas de ", "más como ", "mas como ", "more of ", "more like ", "more from ", "more ", "like ", "similar a ", "parecido a ")
         val lowered = req.lowercase()
         for (m in markers) {
             val i = lowered.indexOf(m)
@@ -137,6 +142,17 @@ class HeuristicDjProvider : DjProvider {
             }
         }
         return null
+    }
+
+    private fun detectGenre(req: String, ru: Boolean): String? = when {
+        req.containsAny("русский рок", "рок", "rock", "alternative rock") -> if (ru) "русский рок" else "rock"
+        req.containsAny("рэп", "хип-хоп", "хип хоп", "rap", "hip hop") -> if (ru) "рэп" else "rap"
+        req.containsAny("металл", "metal", "heavy metal") -> if (ru) "метал" else "metal"
+        req.containsAny("джаз", "jazz") -> if (ru) "джаз" else "jazz"
+        req.containsAny("электрон", "техно", "хаус", "electronic", "techno", "house") -> if (ru) "электронная музыка" else "electronic music"
+        req.containsAny("инди", "indie") -> if (ru) "инди музыка" else "indie music"
+        req.containsAny("классик", "classical") -> if (ru) "классическая музыка" else "classical music"
+        else -> null
     }
 
     private fun extractRussianArtist(req: String): String? {
