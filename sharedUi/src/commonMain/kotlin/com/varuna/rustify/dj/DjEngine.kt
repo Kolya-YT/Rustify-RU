@@ -99,9 +99,24 @@ class DjEngine(
         val catalog = yandexRepo ?: return emptyList()
         val queries = seeds.map { it.value }.distinct().filter { it.isNotBlank() }
         val found = LinkedHashMap<String, FullTrack>()
+
+        // A failed search for one seed must not cancel the whole DJ session. This matters especially
+        // for Yandex: its private catalogue API can rate-limit individual requests while the account
+        // itself remains connected.
         for (query in queries) {
             if (found.size >= targetCount * 2) break
-            catalog.search(query).forEach { track ->
+            runCatching { catalog.search(query) }.getOrDefault(emptyList()).forEach { track ->
+                val full = track.toFullTrack()
+                full.id?.let { id -> if (id !in found) found[id] = full }
+            }
+        }
+
+        // A brand-new Yandex account has no listening history yet, so the heuristic may have no
+        // seeds at all. In that case use the user's liked tracks as the starting point for automix.
+        // Do not do this after a specific request: an empty mood/search result must stay empty rather
+        // than unexpectedly playing unrelated favourites.
+        if (found.isEmpty() && seeds.isEmpty()) {
+            runCatching { catalog.likedTracks() }.getOrDefault(emptyList()).asReversed().forEach { track ->
                 val full = track.toFullTrack()
                 full.id?.let { id -> if (id !in found) found[id] = full }
             }
