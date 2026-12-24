@@ -374,4 +374,5 @@
     <string name="home_mix_description">%1$s · на основе последних прослушиваний</string>
     <string name="home_mix_tracks">%1$d треков</string>
     <string name="home_mix_loading">Собираем твой микс…</string>
+    <string name="home_mix_new_releases_description">%1$s · новые релизы</string>
 </resources>
