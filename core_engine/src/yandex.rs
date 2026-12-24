@@ -17,6 +17,7 @@ use url::form_urlencoded;
 const API: &str = "https://api.music.yandex.net";
 const OAUTH: &str = "https://oauth.yandex.ru";
 const MUSIC_OAUTH_CLIENT_ID: &str = "23cabbbdc6cd418abb4b39c32c41195d";
+const MUSIC_OAUTH_CLIENT_SECRET: &str = "53bc75238f0c4d08a118e51fe9203300";
 const CLIENT: &str = "YandexMusicDesktopAppWindows/5.95.0";
 const SIGN_KEY: &[u8] = b"kzqU4XhfCaY6B6JTHODeq5";
 const TIMEOUT_MS: u64 = 15_000;
@@ -191,7 +192,12 @@ async fn get<E: Env>(path_and_query: &str, access_token: &str) -> Result<Value, 
 /// Starts Yandex Music's supported OAuth Device Flow. The user authenticates on Yandex's
 /// own page; Rustify never receives or stores the account password.
 pub async fn device_auth_start<E: Env>() -> Result<YandexDeviceCode, YandexError> {
-    let pairs = [("client_id", MUSIC_OAUTH_CLIENT_ID)];
+    let device_id = format!("rustify-{}", E::now_ms());
+    let pairs = [
+        ("client_id", MUSIC_OAUTH_CLIENT_ID),
+        ("device_id", device_id.as_str()),
+        ("device_name", "Rustify"),
+    ];
     let response = E::fetch(
         HttpRequest::new(Method::Post, format!("{OAUTH}/device/code"))
             .header("Content-Type", "application/x-www-form-urlencoded")
@@ -226,6 +232,7 @@ pub async fn device_auth_poll<E: Env>(device_code: &str) -> Result<YandexDeviceA
         ("grant_type", "device_code"),
         ("code", device_code),
         ("client_id", MUSIC_OAUTH_CLIENT_ID),
+        ("client_secret", MUSIC_OAUTH_CLIENT_SECRET),
     ];
     let response = E::fetch(
         HttpRequest::new(Method::Post, format!("{OAUTH}/token"))
