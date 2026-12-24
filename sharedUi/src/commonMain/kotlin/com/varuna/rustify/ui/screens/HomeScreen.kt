@@ -45,6 +45,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -102,6 +103,7 @@ fun HomeScreen(
 ) {
     val darkBackground = Color(0xFF121212)
     val gradientColor = Color(0xFF2E2E2E)
+    var selectedRecommendationSource by rememberSaveable { mutableStateOf("all") }
 
     Box(modifier = modifier.fillMaxSize().background(darkBackground)) {
         // Aesthetic Top Gradient Background
@@ -290,6 +292,8 @@ fun HomeScreen(
                         HomeMixesRow(
                             mixes = recommendationMixes,
                             loading = recommendationsLoading,
+                            selectedSource = selectedRecommendationSource,
+                            onSourceChange = { selectedRecommendationSource = it },
                             onPlay = onPlayMix
                         )
                     }
@@ -316,16 +320,17 @@ fun HomeScreen(
                     item(key = "listen-again") { ListenAgainRow(again.songs, againActions) }
                 }
 
+                val showSpotifyRecommendations = selectedRecommendationSource == "all" || selectedRecommendationSource == "spotify"
                 when {
-                    !isSignedIn -> item {
+                    showSpotifyRecommendations && !isSignedIn -> item {
                         SignInCard(sessionExpired = sessionExpired, onSignIn = onSignIn)
                     }
-                    browseSections == null && isRunning -> item {
+                    showSpotifyRecommendations && browseSections == null && isRunning -> item {
                         Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
                             CircularProgressIndicator(color = Color(0xFF1DB954))
                         }
                     }
-                    errorMessage != null -> item {
+                    showSpotifyRecommendations && errorMessage != null -> item {
                         // A notice, not the screen: what is cached below and everything above it
                         // (the menu, settings, what you were in the middle of) stays usable.
                         OfflineNotice(
@@ -336,13 +341,13 @@ fun HomeScreen(
                     }
                 }
 
-                if (!isSignedIn) {
+                if (showSpotifyRecommendations && !isSignedIn) {
                     items(publicSections) { section ->
                         BrowseSectionView(section = section, onItemClick = onItemClick)
                     }
                 }
 
-                browseSections?.takeIf { isSignedIn }?.let { sections ->
+                browseSections?.takeIf { isSignedIn && showSpotifyRecommendations }?.let { sections ->
                     items(sections) { section ->
                         BrowseSectionView(
                             section = section,
