@@ -21,6 +21,28 @@ import kotlinx.coroutines.CancellationException
  * [localProvider] is the platform's "local" mode (`AppServices.localDjProvider`: Gemini Nano on
  * Android).
  */
+internal fun normaliseDjSearchName(value: String): String =
+    value.trim().lowercase().replace('ё', 'е').filter { it.isLetterOrDigit() }
+
+internal fun djTrackIdentity(track: FullTrack): String {
+    val title = normaliseDjSearchName(track.name)
+    val artist = normaliseDjSearchName(track.artists.firstOrNull()?.name.orEmpty())
+    return "$title|$artist"
+}
+
+internal fun djArtistNameMatches(candidate: String, requested: String): Boolean {
+    val left = normaliseDjSearchName(candidate)
+    val right = normaliseDjSearchName(requested)
+    return left.isNotBlank() && left == right
+}
+
+internal fun djTrackTitleMatches(title: String, requested: String): Boolean {
+    val query = requested.substringAfterLast(" - ", requested).let(::normaliseDjSearchName)
+    val candidate = normaliseDjSearchName(title)
+    return query.isNotBlank() && candidate.isNotBlank() &&
+        (candidate == query || candidate.contains(query))
+}
+
 class DjEngine(
     private val platform: AppPlatform,
     private val repo: SpotifyRepository,
@@ -49,12 +71,24 @@ class DjEngine(
         // If the provider already returned resolved tracks, keep them; otherwise resolve the seeds.
         val resolved = if (plan.tracks.isNotEmpty()) {
             plan.tracks
-        } else if (musicCatalog == "ytm" && ytmRepo != null) {
-            resolveYtmSeeds(plan.seeds, targetCount)
-        } else if (musicCatalog == "yandex" && yandexRepo != null) {
-            resolveYandexSeeds(plan.seeds, targetCount)
         } else {
-            resolveSeeds(plan.seeds, nowPlaying, targetCount)
+            // Search the preferred catalogue first, then the remaining sources. A single provider
+            // returning 429, timing out or having no matching result must not end the DJ session.
+            val combined = LinkedHashMap<String, FullTrack>()
+            for (catalog in djCatalogSearchOrder(musicCatalog)) {
+                val tracks = when (catalog) {
+                    "ytm" -> resolveYtmSeeds(plan.seeds, targetCount)
+                    "yandex" -> resolveYandexSeeds(plan.seeds, targetCount)
+                    else -> resolveSeeds(plan.seeds, nowPlaying, targetCount)
+                }
+                tracks.forEach { track ->
+                    val id = track.id ?: return@forEach
+                    if (combined.values.none { djTrackIdentity(it) == djTrackIdentity(track) }) {
+                        if (id !in combined) combined[id] = track
+                    }
+                }
+            }
+            combined.values.toList()
         }
 
         val alreadyQueued = queue.mapNotNull { it.id }.toHashSet()
@@ -71,22 +105,28 @@ class DjEngine(
      */
     private suspend fun resolveYtmSeeds(seeds: List<DjSeed>, targetCount: Int): List<FullTrack> {
         val catalog = ytmRepo ?: return emptyList()
-        val queries = seeds.map { seed ->
-            when (seed.type) {
-                DjSeed.Type.ARTIST -> seed.value
-                DjSeed.Type.MOOD -> seed.value
-                DjSeed.Type.TRACK -> seed.value
-                DjSeed.Type.QUERY -> seed.value
-            }
-        }.distinct().filter { it.isNotBlank() }
         val found = LinkedHashMap<String, FullTrack>()
-        for (query in queries) {
+        for (seed in seeds) {
             if (found.size >= targetCount * 2) break
-            runCatching { catalog.search(query).tracks }.getOrDefault(emptyList())
-                .forEach { track ->
-                    val full = track.toFullTrack()
-                    full.id?.let { if (!found.containsKey(it)) found[it] = full }
+            val matches = runCatching { catalog.search(seed.value).tracks }.getOrDefault(emptyList())
+            val relevant = when (seed.type) {
+                DjSeed.Type.ARTIST -> matches.filter { track ->
+                    track.artists.any { djArtistNameMatches(it.name, seed.value) }
                 }
+                DjSeed.Type.TRACK -> matches.filter { track -> djTrackTitleMatches(track.title, seed.value) }
+                DjSeed.Type.MOOD -> matches
+                DjSeed.Type.QUERY -> {
+                    val artistTracks = matches.filter { track -> track.artists.any { djArtistNameMatches(it.name, seed.value) } }
+                    if (artistTracks.isNotEmpty()) artistTracks else matches.filter { track ->
+                        djTrackTitleMatches(track.title, seed.value) ||
+                            track.artists.any { djArtistNameMatches(it.name, seed.value) }
+                    }
+                }
+            }
+            relevant.forEach { track ->
+                val full = track.toFullTrack()
+                full.id?.let { if (!found.containsKey(it)) found[it] = full }
+            }
         }
         // When the user asks for an automatic mix without seeds, continue from their YTM favourites.
         if (found.isEmpty() && seeds.isEmpty()) {
@@ -100,22 +140,35 @@ class DjEngine(
 
     private suspend fun resolveYandexSeeds(seeds: List<DjSeed>, targetCount: Int): List<FullTrack> {
         val catalog = yandexRepo ?: return emptyList()
-        val queries = seeds.map { it.value }.distinct().filter { it.isNotBlank() }
         val found = LinkedHashMap<String, FullTrack>()
 
         // A failed search for one seed must not cancel the whole DJ session. This matters especially
         // for Yandex: its private catalogue API can rate-limit individual requests while the account
         // itself remains connected.
-        for (query in queries) {
+        for (seed in seeds) {
             if (found.size >= targetCount * 2) break
             val matches = try {
-                catalog.search(query)
+                catalog.search(seed.value)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
                 emptyList()
             }
-            matches.forEach { track ->
+            val relevant = when (seed.type) {
+                DjSeed.Type.ARTIST -> matches.filter { track ->
+                    track.artists.any { djArtistNameMatches(it.name, seed.value) }
+                }
+                DjSeed.Type.TRACK -> matches.filter { track -> djTrackTitleMatches(track.title, seed.value) }
+                DjSeed.Type.MOOD -> matches
+                DjSeed.Type.QUERY -> {
+                    val artistTracks = matches.filter { track -> track.artists.any { djArtistNameMatches(it.name, seed.value) } }
+                    if (artistTracks.isNotEmpty()) artistTracks else matches.filter { track ->
+                        djTrackTitleMatches(track.title, seed.value) ||
+                            track.artists.any { djArtistNameMatches(it.name, seed.value) }
+                    }
+                }
+            }
+            relevant.forEach { track ->
                 val full = track.toFullTrack()
                 full.id?.let { id -> if (id !in found) found[id] = full }
             }
@@ -173,14 +226,14 @@ class DjEngine(
         // "energetic" while a chill track played kept returning chill). Fall back to now-playing only
         // if the request produced no usable seed (e.g. a blank automix request that resolved nothing).
         var radioSeedTrackId: String? = null
-        var moodResolved = false
 
         for (seed in seeds) {
             if (pool.size >= targetCount * 2) break
             runCatching {
                 when (seed.type) {
                     DjSeed.Type.ARTIST -> {
-                        val artist = repo.searchArtists(seed.value, limit = 1).items.firstOrNull()
+                        val artist = repo.searchArtists(seed.value, limit = 10).items
+                            .firstOrNull { djArtistNameMatches(it.name, seed.value) }
                         if (artist != null) {
                             val top = repo.getArtistTopTracks(artist.id, limit = 10).items
                             add(top)
@@ -194,37 +247,38 @@ class DjEngine(
                         // the emulator in 4.4.
                         val found = DjMoodTracks.of(repo, seed.value)
                         add(found)
-                        moodResolved = moodResolved || found.isNotEmpty()
                     }
                     DjSeed.Type.TRACK -> {
                         // That one song: the rest of the results are songs with a title like it.
-                        val found = repo.searchTracks(seed.value, limit = 1).items
+                        val found = repo.searchTracks(seed.value, limit = 10).items
+                            .filter { djTrackTitleMatches(it.name, seed.value) }
                         add(found)
                         if (radioSeedTrackId == null) radioSeedTrackId = found.firstOrNull()?.id
                     }
                     DjSeed.Type.QUERY -> {
                         // An artist by name, or else a mood or a genre in the person's own words; a
                         // title only when it is neither.
-                        val artist = repo.searchArtists(seed.value, limit = 1).items.firstOrNull()
-                            ?.takeIf { it.name.trim().equals(seed.value.trim(), ignoreCase = true) }
-                        val listed = if (artist == null) DjMoodTracks.of(repo, seed.value) else emptyList()
-                        val found = when {
-                            artist != null -> repo.getArtistTopTracks(artist.id, limit = 10).items
-                            listed.isNotEmpty() -> listed
-                            else -> repo.searchTracks(seed.value, limit = 8).items
+                        val artist = repo.searchArtists(seed.value, limit = 10).items
+                            .firstOrNull { djArtistNameMatches(it.name, seed.value) }
+                        // QUERY is a named artist or track phrase from the model, not a mood.
+                        // Mood/genre requests arrive as MOOD seeds; do not silently substitute an
+                        // unrelated editorial playlist when a requested artist was not found.
+                        val found = if (artist != null) {
+                            repo.getArtistTopTracks(artist.id, limit = 10).items
+                        } else {
+                            repo.searchTracks(seed.value, limit = 10).items
+                                .filter { djTrackTitleMatches(it.name, seed.value) }
                         }
                         add(found)
-                        moodResolved = moodResolved || listed.isNotEmpty()
-                        if (listed.isEmpty() && radioSeedTrackId == null) radioSeedTrackId = found.firstOrNull()?.id
+                        if (radioSeedTrackId == null) radioSeedTrackId = found.firstOrNull()?.id
                     }
                 }
             }
         }
 
-        // Fall back to the now-playing track only if the request produced no usable seed — and never
-        // after a mood: the radio of whatever happens to be playing is the opposite of "something chill"
-        // half the time.
-        if (radioSeedTrackId == null && !moodResolved) radioSeedTrackId = nowPlaying?.id
+        // Use the current track only for a blank automix. If a requested artist, song or mood has
+        // no result, never substitute an unrelated radio based on whatever happened to be playing.
+        if (radioSeedTrackId == null && seeds.isEmpty()) radioSeedTrackId = nowPlaying?.id
 
         // Primary signal: radio of the best seed (≈50 similar tracks).
         radioSeedTrackId?.let { id ->

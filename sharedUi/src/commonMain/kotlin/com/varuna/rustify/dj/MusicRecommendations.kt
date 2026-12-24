@@ -11,6 +11,7 @@ import com.varuna.rustify.metrics.ListeningTracker
 import com.varuna.rustify.metrics.PlayEvent
 import com.varuna.rustify.metrics.PlayStats
 import com.varuna.rustify.platform.currentTimeMillis
+import com.varuna.rustify.platform.IO
 import com.varuna.rustify.ui.AppFile
 import com.varuna.rustify.ui.AppPlatform
 import com.varuna.rustify.ui.child
@@ -278,7 +279,7 @@ class HomeRecommendationEngine(
             targetVisible += PAGE_SIZE
             candidates.values.asSequence()
                 .map { it.track }
-                 .filter { track -> availableProviders.any { "${it.id}|${RecommendationRanker.canonicalKey(track)}" !in expandedSeeds }
+                 .filter { track -> availableProviders.any { provider -> "${provider.id}|${RecommendationRanker.canonicalKey(track)}" !in expandedSeeds } }
                 .distinctBy(RecommendationRanker::canonicalKey)
                 .take(MAX_SEEDS)
                 .toList()
@@ -323,13 +324,19 @@ class HomeRecommendationEngine(
 
                 val favorites = safely(PROVIDER_TIMEOUT_MS) { provider.liked() }.orEmpty()
                 if (favorites.isNotEmpty()) {
-                    mutex.withLock { favorites.forEach { liked.putIfAbsent(RecommendationRanker.canonicalKey(it), it) } }
+                    mutex.withLock { favorites.forEach { track ->
+                        val key = RecommendationRanker.canonicalKey(track)
+                        if (key !in liked) liked[key] = track
+                    } }
                     accept(favorites, fromFamiliarRadio = true, onUpdate = onUpdate)
                 }
 
                 val fresh = safely(PROVIDER_TIMEOUT_MS) { provider.newReleases() }.orEmpty()
                 if (fresh.isNotEmpty()) {
-                    mutex.withLock { fresh.forEach { releases.putIfAbsent(RecommendationRanker.canonicalKey(it), it) } }
+                    mutex.withLock { fresh.forEach { track ->
+                        val key = RecommendationRanker.canonicalKey(track)
+                        if (key !in releases) releases[key] = track
+                    } }
                     accept(fresh, fromFamiliarRadio = false, onUpdate = onUpdate)
                 }
 
@@ -411,9 +418,9 @@ class HomeRecommendationEngine(
         return RecommendationSnapshot(visible.toList(), mixes, hasMore, loading)
     }
 
-    private fun snapshot(): RecommendationSnapshot = mutex.withLock { snapshotLocked() }
+    private suspend fun snapshot(): RecommendationSnapshot = mutex.withLock { snapshotLocked() }
 
-    private suspend fun loadCache() = withContext(com.varuna.rustify.platform.IO) {
+    private suspend fun loadCache() = withContext(kotlinx.coroutines.Dispatchers.IO) {
         runCatching {
             val raw = cacheFile.readTextOrNull() ?: return@withContext
             val cache = com.varuna.rustify.bridge.RustifyJson.decodeFromString(RecommendationCache.serializer(), raw)

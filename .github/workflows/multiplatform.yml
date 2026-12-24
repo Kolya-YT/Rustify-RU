@@ -143,3 +143,17 @@ jobs:
           name: rustify-desktop-${{ matrix.name }}
           path: desktopApp/build/compose/binaries/main/
           if-no-files-found: error
+
+  # The regular CI workflow is disabled on this fork; keep Android source compilation and unit
+  # tests in the PR workflow so Android-only WebView authentication changes are still checked.
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v5
+      - run: ./gradlew :app:testDebugUnitTest --no-daemon
+      - run: ./gradlew :app:minifyBenchmarkWithR8 --no-daemon

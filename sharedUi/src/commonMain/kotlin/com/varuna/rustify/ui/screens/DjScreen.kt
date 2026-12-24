@@ -315,7 +315,7 @@ fun DjScreen(
             // ── Autonomous DJ ("Livi"): one tap announces a mood (voice) and enqueues a block ──
             if (autoState == null) {
                 OutlinedButton(
-                    onClick = { DjAutoController.start(platform, player, services.djVoice, spotifyRepo, favoritesProvider) },
+                    onClick = { DjAutoController.start(platform, player, services.djVoice, spotifyRepo, favoritesProvider, ytmRepo, yandexRepo, musicCatalog) },
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Icon(Icons.Default.PlayArrow, contentDescription = null, tint = green)
