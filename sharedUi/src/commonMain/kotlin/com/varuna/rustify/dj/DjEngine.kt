@@ -26,7 +26,9 @@ class DjEngine(
     private val localProvider: () -> DjProvider,
     private val ytmRepo: YtMusicRepository? = null,
     private val yandexRepo: YandexMusicRepository? = null,
-    private val musicCatalog: String = "spotify"
+    private val musicCatalog: String = "spotify",
+    /** Optional deterministic provider for background recommendation jobs; the screen keeps its configured provider. */
+    private val providerOverride: DjProvider? = null
 ) {
     data class Result(val intro: String, val tracks: List<FullTrack>)
 
@@ -124,7 +126,7 @@ class DjEngine(
         return found.values.toList()
     }
 
-    private fun providerFor(): DjProvider = when (DjSettings.mode(platform)) {
+    private fun providerFor(): DjProvider = providerOverride ?: when (DjSettings.mode(platform)) {
         DjMode.HEURISTIC -> HeuristicDjProvider()
         DjMode.LOCAL -> localProvider()
         DjMode.API -> ApiDjProvider(
