@@ -1029,4 +1029,12 @@
     <string name="ytm_home_load_failed">YouTube Music から応答がありません。接続を確認してもう一度お試しください。</string>
     <string name="ytm_home_back">ホームに戻る</string>
     <string name="ytm_home_refresh">更新</string>
+
+    <string name="home_mixes_title">あなたへのミックス</string>
+    <string name="home_mix_filter_all">すべて</string>
+    <string name="home_mix_filter_spotify">Spotify</string>
+    <string name="home_mix_filter_ytm">YouTube Music</string>
+    <string name="home_mix_filter_yandex">Yandex Music</string>
+    <string name="home_mix_description">%1$s · 最近の再生履歴に基づく</string>
+    <string name="home_mix_tracks">%1$d 曲</string>
 </resources>
