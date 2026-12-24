@@ -178,6 +178,20 @@ pub async fn sign_in<E: Env>(access_token: &str) -> Result<YandexAccount, Yandex
     Ok(result)
 }
 
+pub async fn liked_track_ids<E: Env>() -> Result<Vec<String>, YandexError> {
+    let access_token = token()?;
+    let user_id = USER_ID.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        .ok_or(YandexError::NotAuthenticated)?;
+    let response = get::<E>(&format!("/users/{}/likes/tracks", urlencoding::encode(&user_id)), &access_token).await?;
+    let tracks = response["result"]["library"]["tracks"].as_array()
+        .ok_or_else(|| YandexError::InvalidResponse("liked tracks response contained no library.tracks array".into()))?;
+    Ok(tracks.iter().map(|item| {
+        let id = value_id(&item["id"]);
+        let album_id = value_id(&item["albumId"]);
+        if id.is_empty() { id } else if album_id.is_empty() { id } else { format!("{id}:{album_id}") }
+    }).filter(|id| !id.is_empty()).collect())
+}
+
 pub fn sign_out() {
     *TOKEN.lock().unwrap_or_else(|e| e.into_inner()) = None;
     *USER_ID.lock().unwrap_or_else(|e| e.into_inner()) = None;
