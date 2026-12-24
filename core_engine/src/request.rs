@@ -136,10 +136,7 @@ fn run(method: &str, args: &Value) -> Result<String, String> {
         "ymSearch" => serialize_result(rt.block_on(yandex::search::<Real>(&arg::<String>(args, "query")?))),
         "ymTrack" => serialize_result(rt.block_on(yandex::track::<Real>(&arg::<String>(args, "id")?))),
         "ymStream" => serialize_result(rt.block_on(yandex::stream::<Real>(&arg::<String>(args, "id")?))),
-        "ymLike" => {
-            rt.block_on(yandex::like::<Real>(&arg::<String>(args, "trackId")?, arg::<bool>(args, "liked")?))?;
-            json!({ "success": true }).to_string()
-        }
+        "ymLike" => done(rt.block_on(yandex::like::<Real>(&arg::<String>(args, "trackId")?, arg::<bool>(args, "liked")?))),
         _ => return Err(format!("unknown method: {method}")),
     })
 }
