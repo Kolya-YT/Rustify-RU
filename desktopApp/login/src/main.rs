@@ -235,7 +235,13 @@ fn find_youtube(webview: &WebView) -> Option<String> {
     let cookies = webview.cookies().ok()?;
     let ours: Vec<_> = cookies
         .iter()
-        .filter(|c| c.domain().is_some_and(|d| d.trim_start_matches('.') == "youtube.com" || d.ends_with(".youtube.com")))
+        .filter(|c| {
+            let domain = c.domain().unwrap_or_default().trim_start_matches('.');
+            domain == "youtube.com"
+                || domain.ends_with(".youtube.com")
+                || (c.name() == "__Secure-3PAPISID"
+                    && (domain == "google.com" || domain.ends_with(".google.com")))
+        })
         .collect();
     ours.iter().any(|c| matches!(c.name(), "SAPISID" | "__Secure-3PAPISID") && !c.value().is_empty()).then(|| {
         ours.iter().map(|c| format!("{}={}", c.name(), c.value())).collect::<Vec<_>>().join("; ")
