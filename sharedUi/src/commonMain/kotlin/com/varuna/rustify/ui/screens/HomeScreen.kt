@@ -19,6 +19,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Public
@@ -41,6 +43,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,7 +67,9 @@ import com.varuna.rustify.ui.resources.*
 import com.varuna.rustify.bridge.BrowseSection
 import com.varuna.rustify.bridge.BrowseSectionItem
 import com.varuna.rustify.ui.components.PlaylistItemCard
+import com.varuna.rustify.ui.screens.HomeRecommendationTrackRow
 import com.varuna.rustify.dj.HomeMix
+import com.varuna.rustify.dj.RecommendationRanker
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -99,11 +105,30 @@ fun HomeScreen(
     againActions: HomeAgainActions? = null,
     recommendationMixes: List<HomeMix> = emptyList(),
     recommendationsLoading: Boolean = false,
+    recommendationTracks: List<com.varuna.rustify.bridge.FullTrack> = emptyList(),
+    recommendationsHasMore: Boolean = false,
+    onLoadMoreRecommendations: () -> Unit = {},
+    onPlayRecommendations: (List<com.varuna.rustify.bridge.FullTrack>, Int) -> Unit = { _, _ -> },
     onPlayMix: (List<com.varuna.rustify.bridge.FullTrack>) -> Unit = {}
 ) {
     val darkBackground = Color(0xFF121212)
     val gradientColor = Color(0xFF2E2E2E)
     var selectedRecommendationSource by rememberSaveable { mutableStateOf("all") }
+    val homeListState = rememberLazyListState()
+    var requestedLoadSize by remember { mutableStateOf(-1) }
+    LaunchedEffect(homeListState, recommendationTracks.size, recommendationsLoading, recommendationsHasMore) {
+        if (recommendationTracks.isEmpty() || recommendationsLoading || !recommendationsHasMore) return@LaunchedEffect
+        snapshotFlow {
+            val layout = homeListState.layoutInfo
+            val last = layout.visibleItemsInfo.lastOrNull()?.index ?: -1
+            last >= layout.totalItemsCount - 5
+        }.collect { nearEnd ->
+            if (nearEnd && requestedLoadSize != recommendationTracks.size) {
+                requestedLoadSize = recommendationTracks.size
+                onLoadMoreRecommendations()
+            }
+        }
+    }
 
     Box(modifier = modifier.fillMaxSize().background(darkBackground)) {
         // Aesthetic Top Gradient Background
@@ -140,6 +165,7 @@ fun HomeScreen(
                 modifier = Modifier.fillMaxSize()
             ) {
             LazyColumn(
+                state = homeListState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(top = 16.dp, bottom = bottomPadding)
             ) {
@@ -296,6 +322,28 @@ fun HomeScreen(
                             onSourceChange = { selectedRecommendationSource = it },
                             onPlay = onPlayMix
                         )
+                    }
+                }
+
+                if (recommendationTracks.isNotEmpty()) {
+                    item(key = "recommendation-feed-title") {
+                        Text(
+                            stringResource(Res.string.home_recommendations_title),
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, color = Color.White),
+                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp)
+                        )
+                    }
+                    itemsIndexed(recommendationTracks, key = { _, track -> RecommendationRanker.canonicalKey(track) }) { index, track ->
+                        HomeRecommendationTrackRow(track = track) {
+                            onPlayRecommendations(recommendationTracks, index)
+                        }
+                    }
+                }
+                if (recommendationsLoading && recommendationTracks.isNotEmpty()) {
+                    item(key = "recommendation-feed-loading") {
+                        Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = Color(0xFF1DB954))
+                        }
                     }
                 }
 
