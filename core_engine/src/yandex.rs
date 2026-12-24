@@ -122,7 +122,8 @@ fn liked_track_ids_from_response(response: &Value) -> Result<Vec<String>, Yandex
     Ok(tracks.iter().map(|item| {
         let id = value_id(&item["id"]);
         let album_id = value_id(&item["albumId"]);
-        if id.is_empty() { id } else if album_id.is_empty() { id } else { format!("{id}:{album_id}") }
+        // Yandex uses albumId = 0 for tracks that are not attached to an album.
+        if id.is_empty() { id } else if album_id.is_empty() || album_id == "0" { id } else { format!("{id}:{album_id}") }
     }).filter(|id| !id.is_empty()).collect())
 }
 
