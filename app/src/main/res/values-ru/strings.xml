@@ -436,9 +436,6 @@
 <string name="dj_auto_stop">Остановить диджея</string>
 <string name="dj_auto_now">Сейчас: %1$s</string>
 <string name="dj_auto_preparing">Подготовка сеанса…</string>
-<string name="dj_mic">Поговорить с диджеем</string>
-<string name="dj_mic_unavailable">Распознавание речи недоступно на этом устройстве</string>
-<string name="dj_mic_permission">Для общения с диджеем требуется доступ к микрофону</string>
 <string name="settings_dj_provider">Поставщик ИИ</string>
 <string name="settings_dj_add_provider">Добавить своего поставщика</string>
 <string name="settings_dj_remove">Удалить</string>
