@@ -40,8 +40,8 @@ import com.varuna.rustify.ui.resources.home_mix_filter_spotify
 import com.varuna.rustify.ui.resources.home_mix_filter_ytm
 import com.varuna.rustify.ui.resources.home_mix_filter_yandex
 import com.varuna.rustify.ui.resources.home_mix_tracks
+import com.varuna.rustify.ui.resources.home_mix_loading
 import com.varuna.rustify.ui.resources.home_mixes_title
-import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
 /** Source-filtered, playable mixes. Only services with a usable mix are offered as filters. */
@@ -100,7 +100,7 @@ fun HomeMixesRow(
         } else if (loading) {
             Spacer(Modifier.height(8.dp))
             Text(
-                stringResource(Res.string.home_mix_description, ""),
+                stringResource(Res.string.home_mix_loading),
                 color = Color.Gray,
                 fontSize = 12.sp,
                 modifier = Modifier.padding(horizontal = 16.dp)
