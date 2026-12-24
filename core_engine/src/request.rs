@@ -37,6 +37,8 @@ pub const METHODS: &[&str] = &[
     "ytmLike",
     "ytmCreatePlaylist",
     "ytmAddToPlaylist",
+    "ymDeviceAuthStart",
+    "ymDeviceAuthPoll",
     "ymSignIn",
     "ymSignOut",
     "ymSearch",
@@ -130,6 +132,8 @@ fn run(method: &str, args: &Value) -> Result<String, String> {
             &arg::<String>(args, "id")?,
             &arg::<Vec<String>>(args, "videoIds")?,
         ))),
+        "ymDeviceAuthStart" => serialize_result(rt.block_on(yandex::device_auth_start::<Real>())),
+        "ymDeviceAuthPoll" => serialize_result(rt.block_on(yandex::device_auth_poll::<Real>(&arg::<String>(args, "deviceCode")?))),
         "ymSignIn" => serialize_result(rt.block_on(yandex::sign_in::<Real>(&arg::<String>(args, "token")?))),
         "ymSignOut" => {
             yandex::sign_out();
