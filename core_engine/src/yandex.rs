@@ -15,6 +15,8 @@ use std::sync::Mutex;
 use url::form_urlencoded;
 
 const API: &str = "https://api.music.yandex.net";
+const OAUTH: &str = "https://oauth.yandex.ru";
+const MUSIC_OAUTH_CLIENT_ID: &str = "23cabbbdc6cd418abb4b39c32c41195d";
 const CLIENT: &str = "YandexMusicDesktopAppWindows/5.95.0";
 const SIGN_KEY: &[u8] = b"kzqU4XhfCaY6B6JTHODeq5";
 const TIMEOUT_MS: u64 = 15_000;
@@ -71,6 +73,23 @@ pub struct YandexAccount {
     pub uid: String,
     pub login: String,
     pub display_name: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct YandexDeviceCode {
+    pub device_code: String,
+    pub user_code: String,
+    pub verification_url: String,
+    pub interval: u64,
+    pub expires_in: u64,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct YandexDeviceAuthPoll {
+    pub pending: bool,
+    pub access_token: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -167,6 +186,68 @@ async fn get<E: Env>(path_and_query: &str, access_token: &str) -> Result<Value, 
         return Err(YandexError::Status(response.status, response.text()));
     }
     response.json::<Value>().map_err(Into::into)
+}
+
+/// Starts Yandex Music's supported OAuth Device Flow. The user authenticates on Yandex's
+/// own page; Rustify never receives or stores the account password.
+pub async fn device_auth_start<E: Env>() -> Result<YandexDeviceCode, YandexError> {
+    let pairs = [("client_id", MUSIC_OAUTH_CLIENT_ID)];
+    let response = E::fetch(
+        HttpRequest::new(Method::Post, format!("{OAUTH}/device/code"))
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .header("Accept", "application/json")
+            .timeout_ms(TIMEOUT_MS)
+            .body_form(&pairs),
+    ).await?;
+    if !response.is_success() {
+        return Err(YandexError::Status(response.status, response.text()));
+    }
+    let body = response.json::<Value>()?;
+    let code = YandexDeviceCode {
+        device_code: body["device_code"].as_str().unwrap_or_default().to_owned(),
+        user_code: body["user_code"].as_str().unwrap_or_default().to_owned(),
+        verification_url: body["verification_url"].as_str().unwrap_or("https://oauth.yandex.ru/device").to_owned(),
+        interval: body["interval"].as_u64().unwrap_or(5).max(1),
+        expires_in: body["expires_in"].as_u64().unwrap_or(300),
+    };
+    if code.device_code.is_empty() || code.user_code.is_empty() || code.expires_in == 0 {
+        return Err(YandexError::InvalidResponse("OAuth device/code returned an incomplete response".into()));
+    }
+    Ok(code)
+}
+
+/// Polls the device grant. A pending result is not an error: the user has not confirmed the code yet.
+pub async fn device_auth_poll<E: Env>(device_code: &str) -> Result<YandexDeviceAuthPoll, YandexError> {
+    let device_code = device_code.trim();
+    if device_code.is_empty() {
+        return Err(YandexError::InvalidResponse("OAuth device code is empty".into()));
+    }
+    let pairs = [
+        ("grant_type", "device_code"),
+        ("code", device_code),
+        ("client_id", MUSIC_OAUTH_CLIENT_ID),
+    ];
+    let response = E::fetch(
+        HttpRequest::new(Method::Post, format!("{OAUTH}/token"))
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .header("Accept", "application/json")
+            .timeout_ms(TIMEOUT_MS)
+            .body_form(&pairs),
+    ).await?;
+    let body = response.json::<Value>()?;
+    if response.is_success() {
+        let access_token = body["access_token"].as_str().unwrap_or_default().to_owned();
+        if access_token.is_empty() {
+            return Err(YandexError::InvalidResponse("OAuth token response contained no access_token".into()));
+        }
+        return Ok(YandexDeviceAuthPoll { pending: false, access_token });
+    }
+    match body["error"].as_str().unwrap_or_default() {
+        "authorization_pending" | "slow_down" => Ok(YandexDeviceAuthPoll { pending: true, access_token: String::new() }),
+        "expired_token" => Err(YandexError::InvalidResponse("Yandex authorization code expired; start again".into())),
+        "access_denied" => Err(YandexError::InvalidResponse("Yandex authorization was denied".into())),
+        _ => Err(YandexError::Status(response.status, body.to_string())),
+    }
 }
 
 pub async fn sign_in<E: Env>(access_token: &str) -> Result<YandexAccount, YandexError> {
