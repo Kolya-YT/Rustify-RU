@@ -19,6 +19,7 @@ import com.varuna.rustify.ui.readTextOrNull
 import com.varuna.rustify.ui.writeTextAtomically
 import com.varuna.rustify.util.defaultLanguageTag
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -420,21 +421,21 @@ class HomeRecommendationEngine(
 
     private suspend fun snapshot(): RecommendationSnapshot = mutex.withLock { snapshotLocked() }
 
-    private suspend fun loadCache() = withContext(kotlinx.coroutines.Dispatchers.IO) {
-        runCatching {
-            val raw = cacheFile.readTextOrNull() ?: return@withContext
-            val cache = com.varuna.rustify.bridge.RustifyJson.decodeFromString(RecommendationCache.serializer(), raw)
-            if (currentTimeMillis() - cache.savedAt > CACHE_TTL_MS) return@withContext
-            mutex.withLock {
-                visible.clear()
-                visible.addAll(cache.tracks.take(PAGE_SIZE))
-                recentlyShown.addAll(cache.recentlyShown.takeLast(MAX_RECENTLY_SHOWN))
-                recentlyShown.addAll(cache.tracks.map(RecommendationRanker::canonicalKey))
-            }
+    private suspend fun loadCache() = withContext(Dispatchers.IO) {
+        val raw = runCatching { cacheFile.readTextOrNull() }.getOrNull() ?: return@withContext
+        val cache = runCatching {
+            com.varuna.rustify.bridge.RustifyJson.decodeFromString(RecommendationCache.serializer(), raw)
+        }.getOrNull() ?: return@withContext
+        if (currentTimeMillis() - cache.savedAt > CACHE_TTL_MS) return@withContext
+        mutex.withLock {
+            visible.clear()
+            visible.addAll(cache.tracks.take(PAGE_SIZE))
+            recentlyShown.addAll(cache.recentlyShown.takeLast(MAX_RECENTLY_SHOWN))
+            recentlyShown.addAll(cache.tracks.map(RecommendationRanker::canonicalKey))
         }
     }
 
-    private suspend fun persistCache() = withContext(com.varuna.rustify.platform.IO) {
+    private suspend fun persistCache() = withContext(Dispatchers.IO) {
         cacheMutex.withLock {
             val cache = mutex.withLock {
                 RecommendationCache(
