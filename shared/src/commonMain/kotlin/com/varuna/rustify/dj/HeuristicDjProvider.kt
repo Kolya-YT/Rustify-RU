@@ -105,17 +105,17 @@ class HeuristicDjProvider : DjProvider {
         return when {
             // Focus and workout are their own moods: folded into "chill" and "party" they got lo-fi beats
             // for studying and dance pop for the gym, which is close but not what was asked.
-            req.containsAny("study", "estudiar", "focus", "concentr", "trabaj", "work mode") ->
+            req.containsAny("учеб", "концентр", "сосредоточ", "работ", "study", "estudiar", "focus", "concentr", "trabaj", "work mode") ->
                 Vibe("focus", l("Музыка для концентрации", "Algo para concentrarse", "Something to focus to"))
-            req.containsAny("workout", "gym", "entren", "correr", "running") ->
+            req.containsAny("тренир", "спорт", "бег", "зал", "workout", "gym", "entren", "correr", "running") ->
                 Vibe("workout", l("Энергичная музыка для тренировки", "A tope para entrenar", "Workout mode"))
-            req.containsAny("tranquil", "chill", "relax", "calma", "suave") ->
+            req.containsAny("спокой", "расслаб", "отдых", "вечер", "tranquil", "chill", "relax", "calma", "suave") ->
                 Vibe("chill", l("Что-нибудь спокойное и расслабляющее", "Bajando el ritmo", "Slowing things down"))
-            req.containsAny("energí", "energy", "fiesta", "party", "hype", "baila", "dance") ->
+            req.containsAny("энерг", "танц", "драйв", "вечерин", "дискотек", "energí", "energy", "fiesta", "party", "hype", "baila", "dance") ->
                 Vibe("party", l("Добавляю энергии и драйва", "Subiendo la energía", "Turning up the energy"))
-            req.containsAny("triste", "sad", "melanc", "llov", "rain") ->
+            req.containsAny("груст", "меланхол", "печаль", "triste", "sad", "melanc", "llov", "rain") ->
                 Vibe("sad", l("Что-нибудь меланхоличное", "Poniendo algo más melancólico", "Going a bit more melancholic"))
-            req.containsAny("feliz", "happy", "alegr", "good vibes") ->
+            req.containsAny("весёл", "весел", "радост", "позитив", "feliz", "happy", "alegr", "good vibes") ->
                 Vibe("happy", l("Позитивная музыка для хорошего настроения", "Poniendo buen rollo", "Bringing the good vibes"))
             else -> null
         }
