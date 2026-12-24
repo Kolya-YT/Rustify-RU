@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.clickable
 import coil3.compose.AsyncImage
 import com.varuna.rustify.bridge.FullTrack
+import com.varuna.rustify.bridge.SimpleAlbum
 import com.varuna.rustify.bridge.SpotifyImage
 import com.varuna.rustify.bridge.SpotifyRepository
 import com.varuna.rustify.bridge.YandexAccountSession
@@ -62,7 +63,6 @@ import org.jetbrains.compose.resources.stringResource
 
 private data class ReleaseCard(
     val key: String,
-    val source: String,
     val title: String,
     val subtitle: String,
     val coverUrl: String,
@@ -77,7 +77,6 @@ private fun yandexReleaseCards(tracks: List<YandexTrack>): List<ReleaseCard> =
             val first = albumTracks.first()
             ReleaseCard(
                 key = "yandex:$albumId",
-                source = "yandex",
                 title = first.albumTitle,
                 subtitle = first.artists.joinToString(", ") { it.name },
                 coverUrl = first.coverUrl,
