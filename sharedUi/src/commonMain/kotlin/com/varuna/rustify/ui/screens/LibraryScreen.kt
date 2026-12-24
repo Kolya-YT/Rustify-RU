@@ -119,14 +119,6 @@ enum class LibraryTab {
 }
 
 
-/**
- * Returns the index required by a TabRow after optional service tabs have been filtered out.
- * The selected tab can temporarily be hidden after a preference change; in that case select the
- * first visible tab instead of passing an invalid enum ordinal to Compose.
- */
-internal fun visibleLibraryTabIndex(tabs: List<LibraryTab>, selected: LibraryTab): Int =
-    tabs.indexOf(selected).takeIf { it >= 0 } ?: 0
-
 @Composable
 fun LibraryScreen(
     spotifyRepo: SpotifyRepository,
