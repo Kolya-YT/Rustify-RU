@@ -188,6 +188,10 @@ fun LibraryScreen(
     // tab is disabled (e.g. YANDEX.ordinal == 6 while the visible list has only six entries).
     val selectedVisibleTabIndex = visibleLibraryTabIndex(tabs, selectedTab)
 
+    // The row is built from a filtered list, so enum ordinals are not valid row indices.
+    // A preference can hide the currently selected service; fall back to the first visible tab.
+    val selectedVisibleTabIndex = tabs.indexOf(selectedTab).takeIf { it >= 0 } ?: 0
+
     // -- Search bar collapsible state --
     // searchBarOffset in [-searchBarFullHeightPx, 0]; 0 = fully shown, negative = collapsed.
     var searchBarOffset by remember { mutableFloatStateOf(0f) }
