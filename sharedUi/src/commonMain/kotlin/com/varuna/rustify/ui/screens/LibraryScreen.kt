@@ -184,6 +184,9 @@ fun LibraryScreen(
             }
         }
     }
+    // The visible tab row is a filtered list. Enum ordinals no longer address it when a service
+    // tab is disabled (e.g. YANDEX.ordinal == 6 while the visible list has only six entries).
+    val selectedVisibleTabIndex = tabs.indexOf(selectedTab).takeIf { it >= 0 } ?: 0
 
     // -- Search bar collapsible state --
     // searchBarOffset in [-searchBarFullHeightPx, 0]; 0 = fully shown, negative = collapsed.
@@ -429,12 +432,12 @@ fun LibraryScreen(
 
             // Tabs
             androidx.compose.material3.SecondaryScrollableTabRow(
-                selectedTabIndex = selectedTab.ordinal,
+                selectedTabIndex = selectedVisibleTabIndex,
                 containerColor = darkBackground,
                 contentColor = Color.White,
                 indicator = {
                     TabRowDefaults.SecondaryIndicator(
-                        modifier = Modifier.tabIndicatorOffset(selectedTab.ordinal),
+                        modifier = Modifier.tabIndicatorOffset(selectedVisibleTabIndex),
                         color = spotifyGreen
                     )
                 },
