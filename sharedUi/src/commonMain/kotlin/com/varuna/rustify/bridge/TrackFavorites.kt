@@ -68,7 +68,7 @@ object TrackFavorites {
     suspend fun toggle(filesDir: AppFile, track: FullTrack?): Boolean {
         if (track == null) return false
         return when (val ref = TrackRef.parse(track.id)) {
-            is TrackRef.Yandex -> YandexAccountSession.toggleLike(ref.trackId)
+            is TrackRef.Yandex -> YandexAccountSession.toggleLike(ref.trackId, track.album?.id.orEmpty())
             is TrackRef.Ytm -> {
                 val repo = ytm(filesDir)
                 withContext(Dispatchers.Main) {
