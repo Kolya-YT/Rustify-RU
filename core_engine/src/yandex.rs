@@ -116,6 +116,16 @@ fn value_id(value: &Value) -> String {
     value.as_str().map(str::to_owned).or_else(|| value.as_i64().map(|n| n.to_string())).unwrap_or_default()
 }
 
+fn liked_track_ids_from_response(response: &Value) -> Result<Vec<String>, YandexError> {
+    let tracks = response["result"]["library"]["tracks"].as_array()
+        .ok_or_else(|| YandexError::InvalidResponse("liked tracks response contained no library.tracks array".into()))?;
+    Ok(tracks.iter().map(|item| {
+        let id = value_id(&item["id"]);
+        let album_id = value_id(&item["albumId"]);
+        if id.is_empty() { id } else if album_id.is_empty() { id } else { format!("{id}:{album_id}") }
+    }).filter(|id| !id.is_empty()).collect())
+}
+
 fn map_track(value: &Value) -> Option<YandexTrack> {
     let id = value_id(&value["id"]);
     let title = value["title"].as_str().unwrap_or_default().to_owned();
@@ -209,13 +219,7 @@ pub async fn liked_track_ids<E: Env>() -> Result<Vec<String>, YandexError> {
     let user_id = USER_ID.lock().unwrap_or_else(|e| e.into_inner()).clone()
         .ok_or(YandexError::NotAuthenticated)?;
     let response = get::<E>(&format!("/users/{}/likes/tracks", urlencoding::encode(&user_id)), &access_token).await?;
-    let tracks = response["result"]["library"]["tracks"].as_array()
-        .ok_or_else(|| YandexError::InvalidResponse("liked tracks response contained no library.tracks array".into()))?;
-    Ok(tracks.iter().map(|item| {
-        let id = value_id(&item["id"]);
-        let album_id = value_id(&item["albumId"]);
-        if id.is_empty() { id } else if album_id.is_empty() { id } else { format!("{id}:{album_id}") }
-    }).filter(|id| !id.is_empty()).collect())
+    liked_track_ids_from_response(&response)
 }
 
 pub fn sign_out() {
@@ -327,6 +331,29 @@ mod tests {
         assert_eq!(track.artists[0].name, "Artist");
         assert_eq!(track.album_id, "99");
         assert_eq!(track.cover_url, "https://avatars.yandex.net/get-music-content/abc/400x400");
+    }
+
+    #[test]
+    fn liked_track_ids_keep_album_identity_and_skip_empty_ids() {
+        let response = json!({
+            "result": { "library": { "tracks": [
+                { "id": 123, "albumId": 456 },
+                { "id": "789", "albumId": 0 },
+                { "id": "" }
+            ]}}
+        });
+        assert_eq!(
+            liked_track_ids_from_response(&response).unwrap(),
+            vec!["123:456".to_string(), "789".to_string()]
+        );
+    }
+
+    #[test]
+    fn malformed_liked_library_is_reported() {
+        assert!(matches!(
+            liked_track_ids_from_response(&json!({"result": {}})),
+            Err(YandexError::InvalidResponse(_))
+        ));
     }
 
     #[test]
