@@ -879,6 +879,7 @@ fun RustifyApp(
                 is Screen.NewReleases -> {
                     NewReleasesScreen(
                         spotifyRepo = spotifyRepo,
+                        spotifyConnected = isLoggedIn,
                         ytmRepo = ytmRepo,
                         yandexRepo = yandexRepo,
                         onBackClick = { navigationStack.removeAt(navigationStack.lastIndex) },
