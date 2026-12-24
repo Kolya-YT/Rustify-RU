@@ -520,7 +520,7 @@ fun RustifyApp(
                         LaunchedEffect(currentScreen) {
                             continueListening = com.varuna.rustify.bridge.ContinueListening.list()
                         }
-                        LaunchedEffect(currentScreen, isLoggedIn, YandexAccountSession.isConnected, recommendationRefresh) {
+                        LaunchedEffect(currentScreen, isLoggedIn, YtmAccountSession.isConnected, YandexAccountSession.isConnected, recommendationRefresh) {
                             recommendationsLoading = true
                             try {
                                 recommendationMixes = HomeMixesRepository.load(
