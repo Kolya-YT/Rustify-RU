@@ -265,7 +265,7 @@ class HomeRecommendationEngine(
             candidates.values.asSequence()
                 .map { it.track }
                  .filter { track -> availableProviders.any { "${it.id}|${RecommendationRanker.canonicalKey(track)}" !in expandedSeeds }
-                .distinctBy(::canonicalKey)
+                .distinctBy(RecommendationRanker::canonicalKey)
                 .take(MAX_SEEDS)
                 .toList()
         }
@@ -314,7 +314,7 @@ class HomeRecommendationEngine(
 
                 val fresh = safely(PROVIDER_TIMEOUT_MS) { provider.newReleases() }.orEmpty()
                 if (fresh.isNotEmpty()) {
-                    mutex.withLock { fresh.forEach { releases.putIfAbsent(canonicalKey(it), it) } }
+                    mutex.withLock { fresh.forEach { releases.putIfAbsent(RecommendationRanker.canonicalKey(it), it) } }
                     accept(fresh, fromFamiliarRadio = false, onUpdate = onUpdate)
                 }
 
@@ -323,9 +323,9 @@ class HomeRecommendationEngine(
                     if (discovered.isNotEmpty()) accept(discovered, fromFamiliarRadio = false, onUpdate = onUpdate)
                 }
 
-                val providerSeeds = (seeds + favorites.take(5)).distinctBy(::canonicalKey).take(MAX_SEEDS)
+                val providerSeeds = (seeds + favorites.take(5)).distinctBy(RecommendationRanker::canonicalKey).take(MAX_SEEDS)
                 for (seed in providerSeeds) {
-                    val key = "${provider.id}|${canonicalKey(seed)}"
+                    val key = "${provider.id}|${RecommendationRanker.canonicalKey(seed)}"
                     val shouldExpand = mutex.withLock { expandedSeeds.add(key) }
                     if (!shouldExpand) continue
                     launch {
@@ -383,7 +383,7 @@ class HomeRecommendationEngine(
             if (releases.isNotEmpty()) add(HomeMix("new-releases", "all", releases.values.take(24), "new_releases"))
         }
         val hasUnexpanded = candidates.values.any { candidate ->
-            availableProviders.any { "${it.id}|${canonicalKey(candidate.track)}" !in expandedSeeds }
+            availableProviders.any { "${it.id}|${RecommendationRanker.canonicalKey(candidate.track)}" !in expandedSeeds }
         }
         val hasMore = visible.size < candidates.size || hasUnexpanded
         return RecommendationSnapshot(visible.toList(), mixes, hasMore, loading)
@@ -435,7 +435,7 @@ class HomeRecommendationEngine(
         }
         return (listOfNotNull(current) + queued.take(3) + fromHistory + fromTop)
             .filter { it.name.isNotBlank() }
-            .distinctBy(::canonicalKey)
+            .distinctBy(RecommendationRanker::canonicalKey)
             .take(MAX_SEEDS)
     }
 
@@ -447,7 +447,7 @@ class HomeRecommendationEngine(
     )
 
     private fun isFamiliarSeed(track: FullTrack): Boolean {
-        val key = canonicalKey(track)
+        val key = RecommendationRanker.canonicalKey(track)
         return stats.recent.any { RecommendationRanker.canonicalKey(historyTrack(it)) == key } ||
             track.artists.any { artist -> stats.topArtists.any { it.name.equals(artist.name, true) } }
     }
@@ -513,7 +513,7 @@ object RecommendationRanker {
         data class Scored(val candidate: RecommendationCandidate, val familiar: Boolean, val score: Double, val artist: String)
         val scored = unique.values.map { candidate ->
             val track = candidate.track
-            val key = canonicalKey(track)
+            val key = RecommendationRanker.canonicalKey(track)
             val artist = fold(track.artists.firstOrNull()?.name.orEmpty())
             val familiar = candidate.fromFamiliarRadio || (track.id?.let { it in historyIds } == true) ||
                 track.artists.any { fold(it.name) in familiarArtists }
