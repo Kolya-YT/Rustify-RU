@@ -42,6 +42,7 @@ class HeuristicDjProviderTest {
         val context = playing.copy(topArtists = listOf("Radiohead"), language = "en")
         val seeds = HeuristicDjProvider().plan(context, "discover new music").seeds
         assertTrue(DjSeed(DjSeed.Type.ARTIST, "Radiohead") in seeds)
+        assertTrue(DjSeed(DjSeed.Type.MOOD, "English music") in seeds)
         assertFalse(seeds.any { it.value == "русская музыка" })
     }
 
