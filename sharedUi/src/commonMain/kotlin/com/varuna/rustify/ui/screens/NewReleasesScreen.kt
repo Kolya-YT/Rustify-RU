@@ -126,27 +126,30 @@ fun NewReleasesScreen(
         yandexAlbums = emptyList()
         nextOffset = 0
         hasMore = true
-        coroutineScope {
-            if (spotifyConnected) launch {
-                try { fetchSpotify(0) } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { }
+        try {
+            coroutineScope {
+                if (spotifyConnected) launch {
+                    try { fetchSpotify(0) } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { }
+                }
+                if (ytmConnected) launch {
+                    try {
+                        ytmRepo.ensureHome(emptyList())
+                        ytmAlbums.addAll(ytmRepo.home?.shelves
+                            ?.firstOrNull { it.id == "new_albums" }?.albums.orEmpty())
+                    } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { }
+                }
+                if (yandexConnected) launch {
+                    try { yandexAlbums = yandexReleaseCards(yandexRepo.newReleases()) }
+                    catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { }
+                }
             }
-            if (ytmConnected) launch {
-                try {
-                    ytmRepo.ensureHome(emptyList())
-                    ytmAlbums.addAll(ytmRepo.home?.shelves
-                        ?.firstOrNull { it.id == "new_albums" }?.albums.orEmpty())
-                } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { }
-            }
-            if (yandexConnected) launch {
-                try { yandexAlbums = yandexReleaseCards(yandexRepo.newReleases()) }
-                catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { }
-            }
+        } finally {
+            isLoading = false
         }
-        isLoading = false
     }
 
     // Spotify's feed is paginated; other providers return their current release shelf in one request.
-    LaunchedEffect(gridState, selectedSource, hasMore, isLoadingMore) {
+    LaunchedEffect(gridState, selectedSource, hasMore, isLoading) {
         if (selectedSource != "all" && selectedSource != "spotify") return@LaunchedEffect
         snapshotFlow { gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index }
             .collect { last ->
@@ -155,7 +158,9 @@ fun NewReleasesScreen(
                     spotifyVisibleCount > 0 && last >= spotifyVisibleCount - 4 && last <= spotifyVisibleCount) {
                     val offset = nextOffset ?: return@collect
                     isLoadingMore = true
-                    try { fetchSpotify(offset) } catch (_: Exception) { hasMore = false }
+                    try { fetchSpotify(offset) }
+                    catch (cancelled: CancellationException) { throw cancelled }
+                    catch (_: Exception) { hasMore = false }
                     finally { isLoadingMore = false }
                 }
             }
@@ -208,7 +213,7 @@ fun NewReleasesScreen(
             !hasReleases -> Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
                 Text(
                     text = if (!spotifyConnected && !ytmConnected && !yandexConnected)
-                        stringResource(Res.string.new_releases_signed_out)
+                        stringResource(Res.string.new_releases_connect_service)
                     else stringResource(Res.string.new_releases_empty),
                     color = Color.Gray,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center
