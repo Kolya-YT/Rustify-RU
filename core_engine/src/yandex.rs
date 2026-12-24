@@ -386,6 +386,30 @@ pub async fn search<E: Env>(query: &str) -> Result<YandexSearchResults, YandexEr
     Ok(YandexSearchResults { tracks })
 }
 
+fn similar_tracks_from_response(response: &Value) -> Result<YandexSearchResults, YandexError> {
+    let tracks = response["result"]["similarTracks"]
+        .as_array()
+        .ok_or_else(|| YandexError::InvalidResponse("similar-tracks response contained no similarTracks array".into()))?
+        .iter()
+        .filter_map(map_track)
+        .collect();
+    Ok(YandexSearchResults { tracks })
+}
+
+/// Track-based recommendations from Yandex Music's documented-by-community web API.
+///
+/// Endpoint verified in the Yandex Music API schema and existing clients:
+/// GET /tracks/{trackId}/similar. This is intentionally separate from the personalized
+/// rotor station: the provider contract asks for recommendations around a concrete seed.
+pub async fn similar<E: Env>(id: &str) -> Result<YandexSearchResults, YandexError> {
+    let access_token = token()?;
+    let response = get::<E>(
+        &format!("/tracks/{}/similar", urlencoding::encode(id)),
+        &access_token,
+    ).await?;
+    similar_tracks_from_response(&response)
+}
+
 pub async fn track<E: Env>(id: &str) -> Result<YandexTrack, YandexError> {
     let access_token = token()?;
     let response = get::<E>(&format!("/tracks/{}", urlencoding::encode(id)), &access_token).await?;
@@ -437,6 +461,23 @@ pub async fn stream<E: Env>(id: &str) -> Result<YandexStream, YandexError> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn similar_tracks_are_mapped_from_the_verified_response_shape() {
+        let response = json!({"result":{"similarTracks":[
+            {"id":123,"title":"Related","artists":[{"id":7,"name":"Artist"}],"albums":[{"id":9,"title":"Album"}]}
+        ]}});
+        let tracks = similar_tracks_from_response(&response).unwrap().tracks;
+        assert_eq!(tracks.len(), 1);
+        assert_eq!(tracks[0].id, "123");
+        assert_eq!(tracks[0].title, "Related");
+    }
+
+    #[test]
+    fn malformed_similar_tracks_response_is_not_treated_as_an_empty_success() {
+        let response = json!({"result":{}});
+        assert!(matches!(similar_tracks_from_response(&response), Err(YandexError::InvalidResponse(_))));
+    }
 
     #[test]
     fn new_release_landing_keeps_only_valid_album_ids() {

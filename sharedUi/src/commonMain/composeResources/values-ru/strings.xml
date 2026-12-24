@@ -367,6 +367,11 @@
     <string name="jam_error">Ошибка комнаты: %1$s</string>
 
     <string name="home_mixes_title">Миксы для тебя</string>
+    <string name="home_mix_my">Мой микс</string>
+    <string name="home_mix_discoveries">Открытия</string>
+    <string name="home_mix_favorites">Любимое</string>
+    <string name="home_mix_new_releases">Новинки</string>
+    <string name="home_recommendations_title">Рекомендации для тебя</string>
     <string name="home_mix_filter_all">Все</string>
     <string name="home_mix_filter_spotify">Spotify</string>
     <string name="home_mix_filter_ytm">YouTube Music</string>

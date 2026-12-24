@@ -127,6 +127,7 @@ object CoreRequests {
 
     /** One song by its video id. */
     suspend fun ytmTrack(id: String): YtmTrack = decodeCheckedWire(ask("ytmTrack") { put("id", id) })
+    suspend fun ytmRadio(seeds: List<String>): List<YtmTrack> = decodeCheckedWire(ask("ytmRadio") { put("seeds", strings(seeds)) })
 
     suspend fun ytmSignIn(cookie: String): YtmAccount = decodeCheckedWire(ask("ytmSignIn") { put("cookie", cookie) })
     suspend fun ytmSignOut() = done("ytmSignOut")
@@ -144,6 +145,7 @@ object CoreRequests {
     suspend fun ymSignIn(token: String): YandexAccount = decodeCheckedWire(ask("ymSignIn") { put("token", token) })
     suspend fun ymSignOut() = done("ymSignOut")
     suspend fun ymSearch(query: String): YandexSearchResults = decodeCheckedWire(ask("ymSearch") { put("query", query) })
+    suspend fun ymSimilar(id: String): YandexSearchResults = decodeCheckedWire(ask("ymSimilar") { put("id", id) })
     suspend fun ymTrack(id: String): YandexTrack = decodeCheckedWire(ask("ymTrack") { put("id", id) })
     suspend fun ymStream(id: String): YandexStream = decodeCheckedWire(ask("ymStream") { put("id", id) })
     suspend fun ymLike(trackId: String, liked: Boolean) = done("ymLike") { put("trackId", trackId); put("liked", liked) }

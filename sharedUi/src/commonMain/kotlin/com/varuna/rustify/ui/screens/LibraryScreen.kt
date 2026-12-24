@@ -119,6 +119,13 @@ enum class LibraryTab {
 }
 
 
+/**
+ * Resolves the selected tab to its position in the currently visible (filtered) tab list.
+ * Enum ordinals cannot be used because service tabs can be disabled independently.
+ */
+internal fun visibleLibraryTabIndex(tabs: List<LibraryTab>, selected: LibraryTab): Int =
+    tabs.indexOf(selected).takeIf { it >= 0 } ?: 0
+
 @Composable
 fun LibraryScreen(
     spotifyRepo: SpotifyRepository,
@@ -184,6 +191,13 @@ fun LibraryScreen(
             }
         }
     }
+    // The visible tab row is a filtered list. Enum ordinals no longer address it when a service
+    // tab is disabled (e.g. YANDEX.ordinal == 6 while the visible list has only six entries).
+    val selectedVisibleTabIndex = visibleLibraryTabIndex(tabs, selectedTab)
+
+    // The row is built from a filtered list, so enum ordinals are not valid row indices.
+    // A preference can hide the currently selected service; fall back to the first visible tab.
+    val selectedVisibleTabIndex = tabs.indexOf(selectedTab).takeIf { it >= 0 } ?: 0
 
     // -- Search bar collapsible state --
     // searchBarOffset in [-searchBarFullHeightPx, 0]; 0 = fully shown, negative = collapsed.
@@ -429,12 +443,12 @@ fun LibraryScreen(
 
             // Tabs
             androidx.compose.material3.SecondaryScrollableTabRow(
-                selectedTabIndex = selectedTab.ordinal,
+                selectedTabIndex = selectedVisibleTabIndex,
                 containerColor = darkBackground,
                 contentColor = Color.White,
                 indicator = {
                     TabRowDefaults.SecondaryIndicator(
-                        modifier = Modifier.tabIndicatorOffset(selectedTab.ordinal),
+                        modifier = Modifier.tabIndicatorOffset(selectedVisibleTabIndex),
                         color = spotifyGreen
                     )
                 },

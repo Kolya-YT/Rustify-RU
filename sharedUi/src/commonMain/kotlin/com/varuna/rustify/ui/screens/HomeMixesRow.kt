@@ -33,6 +33,10 @@ import com.varuna.rustify.dj.HomeMix
 import com.varuna.rustify.ui.theme.liquidGlass
 import com.varuna.rustify.ui.resources.Res
 import com.varuna.rustify.ui.resources.home_mix_description
+import com.varuna.rustify.ui.resources.home_mix_my
+import com.varuna.rustify.ui.resources.home_mix_discoveries
+import com.varuna.rustify.ui.resources.home_mix_favorites
+import com.varuna.rustify.ui.resources.home_mix_new_releases
 import com.varuna.rustify.ui.resources.home_mix_filter_all
 import com.varuna.rustify.ui.resources.home_mix_filter_spotify
 import com.varuna.rustify.ui.resources.home_mix_filter_ytm
@@ -136,8 +140,17 @@ private fun HomeMixCard(mix: HomeMix, onClick: () -> Unit) {
                 modifier = Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(9.dp))
             )
             Spacer(Modifier.height(9.dp))
+            val title = stringResource(
+                when (mix.type) {
+                    "my_mix" -> Res.string.home_mix_my
+                    "discoveries" -> Res.string.home_mix_discoveries
+                    "favorites" -> Res.string.home_mix_favorites
+                    "new_releases" -> Res.string.home_mix_new_releases
+                    else -> Res.string.home_mixes_title
+                }
+            )
             Text(
-                stringResource(if (mix.type == "new_releases") Res.string.home_new_releases else Res.string.home_mixes_title),
+                title,
                 color = Color.White,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 14.sp,

@@ -128,6 +128,9 @@ object SmartDownloads {
 
     private fun save(platform: AppPlatform) = withKept(platform) { map ->
         runCatching {
+            // The first save runs at startup, before fill() gets a chance to create this directory.
+            // writeTextAtomically needs the parent to exist for its sibling .tmp file.
+            folder(platform).makeDirs()
             folder(platform).child(INDEX).writeTextAtomically(
                 RustifyJson.encodeToString(ListSerializer(Kept.serializer()), map.values.toList())
             )

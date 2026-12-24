@@ -259,6 +259,45 @@ pub async fn ytm_get_playlist(playlist_id: &str) -> Option<YtmPlaylist> {
 // and its new releases, each drawn as its own kind of shelf, and rustypipe reads all of those:
 // five requests, in parallel, instead of one search per row.
 
+/// Fetches independent radio playlists for up to five seed tracks in parallel.
+/// RustyPipe's music_radio_track is the same API already used by ytm_home's quick picks.
+fn radio_seed_batch(seeds: &[String]) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    seeds.iter()
+        .filter(|id| !id.is_empty() && seen.insert(id.as_str()))
+        .take(5)
+        .cloned()
+        .collect()
+}
+
+fn unique_radio_tracks(groups: Vec<Vec<YtmTrack>>) -> Vec<YtmTrack> {
+    let mut seen = std::collections::HashSet::new();
+    groups.into_iter().flatten()
+        .filter(|track| seen.insert(track.video_id.clone()))
+        .collect()
+}
+
+pub async fn ytm_radio(seeds: &[String]) -> Vec<YtmTrack> {
+    let seeds = radio_seed_batch(seeds);
+    if seeds.is_empty() { return Vec::new(); }
+    let Ok(rp) = get_client() else { return Vec::new() };
+    macro_rules! radio {
+        ($index:expr) => {
+            async {
+                match seeds.get($index) {
+                    Some(id) => match bounded("music_radio_track", rp.query().music_radio_track(id)).await {
+                        Some(Ok(playlist)) => playlist.items.iter().map(map_track).collect::<Vec<_>>(),
+                        _ => Vec::new(),
+                    },
+                    None => Vec::new(),
+                }
+            }
+        };
+    }
+    let (a, b, c, d, e) = tokio::join!(radio!(0), radio!(1), radio!(2), radio!(3), radio!(4));
+    unique_radio_tracks(vec![a, b, c, d, e])
+}
+
 /// Tracks in a quick-picks shelf: five pages of four rows.
 const QUICK_PICKS: usize = 20;
 
@@ -456,6 +495,22 @@ mod home_tests {
             thumbnail_url: String::new(),
             is_explicit: false,
         }
+    }
+
+    #[test]
+    fn radio_seed_batch_is_bounded_to_five_nonempty_ids() {
+        let seeds = vec!["a".into(), "".into(), "b".into(), "c".into(), "d".into(), "e".into(), "f".into()];
+        assert_eq!(radio_seed_batch(&seeds), vec!["a", "b", "c", "d", "e"]);
+        let duplicates = vec!["same".into(), "same".into(), "next".into()];
+        assert_eq!(radio_seed_batch(&duplicates), vec!["same", "next"]);
+    }
+
+    #[test]
+    fn radio_batches_deduplicate_the_same_video_across_seeds() {
+        let track = YtmTrack { video_id: "same-video".into(), title: "Same".into(), ..Default::default() };
+        let unique = unique_radio_tracks(vec![vec![track.clone()], vec![track]]);
+        assert_eq!(unique.len(), 1);
+        assert_eq!(unique[0].video_id, "same-video");
     }
 
     #[test]

@@ -105,7 +105,7 @@ import com.varuna.rustify.util.bouncingMarquee
 import kotlinx.coroutines.launch
 import com.varuna.rustify.Screen
 import com.varuna.rustify.bridge.toFullTrack
-import com.varuna.rustify.dj.HomeMixesRepository
+import com.varuna.rustify.dj.HomeRecommendationEngine
 import com.varuna.rustify.homeError
 import com.varuna.rustify.navigateDeepLink
 import com.varuna.rustify.resumeListening
@@ -158,6 +158,8 @@ fun RustifyApp(
     var showWebView by remember { mutableStateOf(false) }
     var browseSections by remember { mutableStateOf<List<BrowseSection>?>(null) }
     var recommendationMixes by remember { mutableStateOf<List<com.varuna.rustify.dj.HomeMix>>(emptyList()) }
+    var recommendationTracks by remember { mutableStateOf<List<com.varuna.rustify.bridge.FullTrack>>(emptyList()) }
+    var recommendationsHasMore by remember { mutableStateOf(false) }
     var recommendationsLoading by remember { mutableStateOf(false) }
     var recommendationRefresh by remember { mutableStateOf(0) }
     // What you were in the middle of. Refreshed whenever Home becomes visible, because it changes
@@ -340,6 +342,17 @@ fun RustifyApp(
     // would stay on the previous song. With derivedStateOf, reading `currentTrack` inside the
     // movableContent recomposes when the track changes.
     val currentTrack by remember { derivedStateOf { playerStateHolder.value.currentTrack } }
+    val recommendationEngine = remember(platform, spotifyRepo, ytmRepo, yandexRepo) {
+        HomeRecommendationEngine(
+            platform = platform,
+            spotify = spotifyRepo,
+            ytm = ytmRepo,
+            yandex = yandexRepo,
+            spotifyConnected = { isLoggedIn },
+            nowPlaying = { currentTrack },
+            queue = { playerState.queue }
+        )
+    }
     val likedLabel = stringResource(Res.string.library_tab_liked_tracks)
     val likedContext = remember(likedLabel) {
         com.varuna.rustify.player.PlaybackContext(
@@ -528,19 +541,11 @@ fun RustifyApp(
                             continueListening = com.varuna.rustify.bridge.ContinueListening.list()
                         }
                         LaunchedEffect(currentScreen, isLoggedIn, YtmAccountSession.isConnected, YandexAccountSession.isConnected, recommendationRefresh) {
-                            recommendationsLoading = true
-                            try {
-                                recommendationMixes = HomeMixesRepository.load(
-                                    platform = platform,
-                                    spotify = spotifyRepo,
-                                    ytm = ytmRepo,
-                                    yandex = yandexRepo,
-                                    spotifyConnected = isLoggedIn,
-                                    nowPlaying = currentTrack,
-                                    queue = playerState.queue
-                                )
-                            } finally {
-                                recommendationsLoading = false
+                            recommendationEngine.loadInitial { snapshot ->
+                                recommendationTracks = snapshot.tracks
+                                recommendationMixes = snapshot.mixes
+                                recommendationsHasMore = snapshot.hasMore
+                                recommendationsLoading = snapshot.loading
                             }
                         }
                         LaunchedEffect(currentScreen) {
@@ -620,6 +625,21 @@ fun RustifyApp(
                             again = listenAgain,
                             recommendationMixes = recommendationMixes,
                             recommendationsLoading = recommendationsLoading,
+                            recommendationTracks = recommendationTracks,
+                            recommendationsHasMore = recommendationsHasMore,
+                            onLoadMoreRecommendations = {
+                                if (!recommendationsLoading && recommendationsHasMore) {
+                                    coroutineScope.launch {
+                                        recommendationEngine.loadNext { snapshot ->
+                                            recommendationTracks = snapshot.tracks
+                                            recommendationMixes = snapshot.mixes
+                                            recommendationsHasMore = snapshot.hasMore
+                                            recommendationsLoading = snapshot.loading
+                                        }
+                                    }
+                                }
+                            },
+                            onPlayRecommendations = { tracks, index -> audioPlayerService.loadPlaylist(tracks, index) },
                             onPlayMix = { tracks -> audioPlayerService.loadPlaylist(tracks, 0) },
                             againActions = com.varuna.rustify.ui.screens.HomeAgainActions(
                                 onPlay = { songs, index -> audioPlayerService.loadPlaylist(songs.map { it.toFullTrack() }, index) },
