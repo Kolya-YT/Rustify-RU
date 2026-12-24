@@ -216,6 +216,15 @@ class DjEngine(
             runCatching { add(repo.getTrackRadio(id)) }
         }
 
+        // A new Spotify account may have no listening history yet. For an empty automix only,
+        // use saved tracks as its seed instead of returning an empty queue.
+        if (pool.isEmpty() && seeds.isEmpty()) {
+            val liked = repo.likedTracks.toList().ifEmpty {
+                runCatching { repo.getSavedTracks(limit = 50).items }.getOrDefault(emptyList())
+            }
+            add(liked)
+        }
+
         // Reinforcement when there are few: related artists of the first artist seed.
         if (pool.size < targetCount) {
             val artistSeed = seeds.firstOrNull { it.type == DjSeed.Type.ARTIST }?.value
