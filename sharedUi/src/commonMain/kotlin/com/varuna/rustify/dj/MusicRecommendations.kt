@@ -173,6 +173,22 @@ data class RecommendationSnapshot(
     val loading: Boolean = false
 )
 
+/** Public YouTube Music discovery remains available without an account; private libraries do not. */
+object RecommendationProviderMatrix {
+    data class ProviderAccess(val id: String, val publicCatalogue: Boolean, val accountConnected: Boolean) {
+        val available: Boolean get() = publicCatalogue || accountConnected
+    }
+
+    fun forAccounts(spotify: Boolean, ytmAccount: Boolean, yandex: Boolean): List<ProviderAccess> = listOf(
+        ProviderAccess("spotify", publicCatalogue = false, accountConnected = spotify),
+        ProviderAccess("ytm", publicCatalogue = true, accountConnected = ytmAccount),
+        ProviderAccess("yandex", publicCatalogue = false, accountConnected = yandex)
+    )
+
+    fun activeIds(spotify: Boolean, ytmAccount: Boolean, yandex: Boolean): List<String> =
+        forAccounts(spotify, ytmAccount, yandex).filter { it.available }.map { it.id }
+}
+
 data class RecommendationCandidate(
     val track: FullTrack,
     val fromFamiliarRadio: Boolean
