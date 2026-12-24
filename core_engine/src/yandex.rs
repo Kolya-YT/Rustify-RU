@@ -386,6 +386,16 @@ pub async fn search<E: Env>(query: &str) -> Result<YandexSearchResults, YandexEr
     Ok(YandexSearchResults { tracks })
 }
 
+fn similar_tracks_from_response(response: &Value) -> Result<YandexSearchResults, YandexError> {
+    let tracks = response["result"]["similarTracks"]
+        .as_array()
+        .ok_or_else(|| YandexError::InvalidResponse("similar-tracks response contained no similarTracks array".into()))?
+        .iter()
+        .filter_map(map_track)
+        .collect();
+    Ok(YandexSearchResults { tracks })
+}
+
 /// Track-based recommendations from Yandex Music's documented-by-community web API.
 ///
 /// Endpoint verified in the Yandex Music API schema and existing clients:
@@ -397,13 +407,7 @@ pub async fn similar<E: Env>(id: &str) -> Result<YandexSearchResults, YandexErro
         &format!("/tracks/{}/similar", urlencoding::encode(id)),
         &access_token,
     ).await?;
-    let tracks = response["result"]["similarTracks"]
-        .as_array()
-        .ok_or_else(|| YandexError::InvalidResponse("similar-tracks response contained no similarTracks array".into()))?
-        .iter()
-        .filter_map(map_track)
-        .collect();
-    Ok(YandexSearchResults { tracks })
+    similar_tracks_from_response(&response)
 }
 
 pub async fn track<E: Env>(id: &str) -> Result<YandexTrack, YandexError> {
@@ -463,8 +467,7 @@ mod tests {
         let response = json!({"result":{"similarTracks":[
             {"id":123,"title":"Related","artists":[{"id":7,"name":"Artist"}],"albums":[{"id":9,"title":"Album"}]}
         ]}});
-        let tracks: Vec<YandexTrack> = response["result"]["similarTracks"].as_array().unwrap()
-            .iter().filter_map(map_track).collect();
+        let tracks = similar_tracks_from_response(&response).unwrap().tracks;
         assert_eq!(tracks.len(), 1);
         assert_eq!(tracks[0].id, "123");
         assert_eq!(tracks[0].title, "Related");
@@ -473,7 +476,7 @@ mod tests {
     #[test]
     fn malformed_similar_tracks_response_is_not_treated_as_an_empty_success() {
         let response = json!({"result":{}});
-        assert!(response["result"]["similarTracks"].as_array().is_none());
+        assert!(matches!(similar_tracks_from_response(&response), Err(YandexError::InvalidResponse(_))));
     }
 
     #[test]
