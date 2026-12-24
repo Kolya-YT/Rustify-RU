@@ -879,8 +879,12 @@ fun RustifyApp(
                 is Screen.NewReleases -> {
                     NewReleasesScreen(
                         spotifyRepo = spotifyRepo,
+                        ytmRepo = ytmRepo,
+                        yandexRepo = yandexRepo,
                         onBackClick = { navigationStack.removeAt(navigationStack.lastIndex) },
-                        onAlbumClick = { id, name, images -> navigationStack.add(Screen.AlbumDetail(id, name, images)) }
+                        onAlbumClick = { id, name, images -> navigationStack.add(Screen.AlbumDetail(id, name, images)) },
+                        onYtmAlbumClick = { id, name -> navigationStack.add(Screen.YtmAlbumDetail(id, name)) },
+                        onPlayTracks = { tracks, index -> audioPlayerService.loadPlaylist(tracks, index) }
                     )
                 }
                 is Screen.YtmSearch -> {
