@@ -191,7 +191,12 @@ object DesktopUpdate {
 
     private fun buildNumber(s: String): Int =
         Regex("(?:^|[-+])build[._-]?(\\d+)", RegexOption.IGNORE_CASE)
-            .find(s)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+            .find(s)?.groupValues?.get(1)?.toIntOrNull()
+            // jpackage only accepts numeric versions; desktop packages encode build.N as
+            // the fourth numeric component (5.8.3.18).
+            ?: Regex("^\\s*\\d+\\.\\d+\\.\\d+\\.(\\d+)(?:$|[-+])")
+                .find(s)?.groupValues?.get(1)?.toIntOrNull()
+            ?: 0
 
     private fun versionKey(s: String): Long {
         val v = parseVersion(s)
