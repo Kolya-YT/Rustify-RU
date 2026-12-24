@@ -23,7 +23,8 @@ class DjSpeech(context: Context) {
     var isListening = false
         private set
 
-    fun isAvailable(): Boolean = SpeechRecognizer.isRecognitionAvailable(appContext) &&\n        (Build.VERSION.SDK_INT < 31 || SpeechRecognizer.isOnDeviceRecognitionAvailable(appContext))
+    fun isAvailable(): Boolean = SpeechRecognizer.isRecognitionAvailable(appContext) &&
+        (Build.VERSION.SDK_INT < 31 || SpeechRecognizer.isOnDeviceRecognitionAvailable(appContext))
 
     /**
      * Starts listening for a phrase. [languageTag] e.g. "es-ES"/"en-US"; blank ⇒ system language.
@@ -36,7 +37,11 @@ class DjSpeech(context: Context) {
     ) {
         if (!isAvailable()) { onError(SpeechRecognizer.ERROR_RECOGNIZER_BUSY); return }
         stop()
-        recognizer = (if (Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(appContext)) {\n            SpeechRecognizer.createOnDeviceSpeechRecognizer(appContext)\n        } else {\n            SpeechRecognizer.createSpeechRecognizer(appContext)\n        }).apply {
+        recognizer = (if (Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(appContext)) {
+            SpeechRecognizer.createOnDeviceSpeechRecognizer(appContext)
+        } else {
+            SpeechRecognizer.createSpeechRecognizer(appContext)
+        }).apply {
             setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) { isListening = true; onReady() }
                 override fun onBeginningOfSpeech() {}
@@ -57,7 +62,8 @@ class DjSpeech(context: Context) {
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, locale)
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)\n            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
         }
         runCatching { recognizer?.startListening(intent) }.onFailure { onError(SpeechRecognizer.ERROR_CLIENT) }
     }
