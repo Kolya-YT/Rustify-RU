@@ -318,19 +318,24 @@ class HomeRecommendationEngine(
                     accept(fresh, fromFamiliarRadio = false, onUpdate = onUpdate)
                 }
 
+                val discoverySeeds = mutableListOf<FullTrack>()
                 for (language in languages.take(2)) {
                     val discovered = safely(PROVIDER_TIMEOUT_MS) { provider.discover(language) }.orEmpty()
-                    if (discovered.isNotEmpty()) accept(discovered, fromFamiliarRadio = false, onUpdate = onUpdate)
+                    if (discovered.isNotEmpty()) {
+                        discoverySeeds += discovered.take(5)
+                        accept(discovered, fromFamiliarRadio = false, onUpdate = onUpdate)
+                    }
                 }
 
-                val providerSeeds = (seeds + favorites.take(5)).distinctBy(RecommendationRanker::canonicalKey).take(MAX_SEEDS)
+                val providerSeeds = (seeds + favorites.take(5) + discoverySeeds)
+                    .distinctBy(RecommendationRanker::canonicalKey).take(MAX_SEEDS)
                 for (seed in providerSeeds) {
                     val key = "${provider.id}|${RecommendationRanker.canonicalKey(seed)}"
                     val shouldExpand = mutex.withLock { expandedSeeds.add(key) }
                     if (!shouldExpand) continue
                     launch {
                         val related = safely(PROVIDER_TIMEOUT_MS) { provider.similar(seed) }.orEmpty()
-                        accept(related, fromFamiliarRadio = true, onUpdate = onUpdate)
+                        accept(related, fromFamiliarRadio = isFamiliarSeed(seed), onUpdate = onUpdate)
                     }
                 }
             }
@@ -449,6 +454,7 @@ class HomeRecommendationEngine(
     private fun isFamiliarSeed(track: FullTrack): Boolean {
         val key = RecommendationRanker.canonicalKey(track)
         return stats.recent.any { RecommendationRanker.canonicalKey(historyTrack(it)) == key } ||
+            liked.containsKey(key) ||
             track.artists.any { artist -> stats.topArtists.any { it.name.equals(artist.name, true) } }
     }
 
