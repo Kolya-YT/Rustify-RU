@@ -5,6 +5,7 @@ import com.varuna.rustify.bridge.SpotifyRepository
 import com.varuna.rustify.bridge.YtMusicRepository
 import com.varuna.rustify.bridge.YandexMusicRepository
 import com.varuna.rustify.ui.AppPlatform
+import kotlinx.coroutines.CancellationException
 
 /**
  * DJ engine. Orchestrates the full flow:
@@ -107,7 +108,14 @@ class DjEngine(
         // itself remains connected.
         for (query in queries) {
             if (found.size >= targetCount * 2) break
-            runCatching { catalog.search(query) }.getOrDefault(emptyList()).forEach { track ->
+            val matches = try {
+                catalog.search(query)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                emptyList()
+            }
+            matches.forEach { track ->
                 val full = track.toFullTrack()
                 full.id?.let { id -> if (id !in found) found[id] = full }
             }
@@ -118,7 +126,14 @@ class DjEngine(
         // Do not do this after a specific request: an empty mood/search result must stay empty rather
         // than unexpectedly playing unrelated favourites.
         if (found.isEmpty() && seeds.isEmpty()) {
-            runCatching { catalog.likedTracks() }.getOrDefault(emptyList()).asReversed().forEach { track ->
+            val liked = try {
+                catalog.likedTracks()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                emptyList()
+            }
+            liked.asReversed().forEach { track ->
                 val full = track.toFullTrack()
                 full.id?.let { id -> if (id !in found) found[id] = full }
             }
