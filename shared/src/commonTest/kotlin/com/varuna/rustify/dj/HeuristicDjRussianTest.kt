@@ -3,7 +3,7 @@ package com.varuna.rustify.dj
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 
 class HeuristicDjRussianTest {
     private val context = DjContext(
@@ -15,7 +15,7 @@ class HeuristicDjRussianTest {
     )
 
     @Test
-    fun russian_chill_request_is_understood_and_keeps_russian_intro() = runBlocking {
+    fun russian_chill_request_is_understood_and_keeps_russian_intro() = runTest {
         val plan = HeuristicDjProvider().plan(context, "Подбери спокойную музыку для вечера")
         assertTrue(plan.seeds.any { it.type == DjSeed.Type.MOOD && it.value == "chill" })
         assertTrue(plan.intro.any { it in 'А'..'я' })
